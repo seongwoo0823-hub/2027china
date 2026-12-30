@@ -48,6 +48,7 @@ const loadScript = src => loaded[src] ||= new Promise((ok, no) => {
   s.onerror = () => { delete loaded[src]; s.remove(); no(new Error('load')); }; document.head.append(s);
 });
 function speak(text, lang = 'zh-CN') {
+  stopListen(false);
   if (!('speechSynthesis' in window)) return toast('이 브라우저는 음성 재생을 지원하지 않습니다.');
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = .85;
@@ -559,7 +560,7 @@ addEventListener('hashchange', readHash);
 let dir = db.get('dir', 'ko'), lastOut = '', phr = 0, rec = null, trBusy = 0;
 sec('trans').innerHTML = `<div class="head"><h2>번역·중국어 인식</h2></div><div class="stack"><div class="seg" role="group" aria-label="번역 방향"><button data-act="dir" data-d="ko">한국어 → 중국어</button><button data-act="dir" data-d="zh">중국어 → 한국어</button></div>
 <textarea id="tr-in" maxlength="1200" aria-label="번역할 문장"></textarea><div class="btns" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn" data-act="listen">${ic('mic')}<span>말하기</span></button><button class="btn" data-act="photo">${ic('camera')}사진</button><button class="btn main" data-act="translate">번역</button></div>
-<div id="tr-out" aria-live="polite"></div><p class="sub" id="tr-more"></p><h3>자주 쓰는 표현</h3><div class="chips" id="ph-tabs"></div><div class="list" id="ph-list"></div></div>`;
+<p class="sub">말하기는 말이 끝나면 자동으로 번역합니다. 끝난 뒤 다시 누르면 새 문장을 듣습니다.</p><div id="tr-out" aria-live="polite"></div><button class="btn wide" data-act="trclear">${ic('trash')}입력과 결과 지우기</button><p class="sub" id="tr-more"></p><h3>자주 쓰는 표현</h3><div class="chips" id="ph-tabs"></div><div class="list" id="ph-list"></div></div>`;
 const trIn = $('#tr-in');
 function drawDir() {
   document.querySelectorAll('[data-act=dir]').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === dir));
@@ -569,7 +570,7 @@ function drawDir() {
 const papago = () => `https://papago.naver.com/?sk=${dir === 'ko' ? 'ko' : 'zh-CN'}&tk=${dir === 'ko' ? 'zh-CN' : 'ko'}&st=${enc(trIn.value)}`;
 function drawPh() { $('#ph-tabs').innerHTML = PHRASES.map((g, i) => `<button data-act="ph" data-i="${i}" aria-pressed="${i === phr}">${g.g}</button>`).join(''); $('#ph-list').innerHTML = PHRASES[phr].rows.map(([k, z, p]) => `<div class="phr"><div><span class="sub">${k}</span><br>${zh(z)}<br><span class="sub">${p}</span></div><button class="x" data-act="speak" data-t="${z}" aria-label="듣기: ${k}">${ic('sound')}</button><button class="x" data-act="bigtext" data-t="${z}" data-s="${k}" aria-label="크게 보기: ${k}">${ic('grid')}</button></div>`).join(''); }
 ACT.ph = b => { phr = +b.dataset.i; drawPh(); };
-ACT.dir = b => { if (dir === b.dataset.d) return; dir = b.dataset.d; db.set('dir', dir); if (lastOut) { trIn.value = lastOut; lastOut = ''; } $('#tr-out').innerHTML = ''; drawDir(); };
+ACT.dir = b => { if (dir === b.dataset.d) return; stopListen(false); dir = b.dataset.d; db.set('dir', dir); if (lastOut) { trIn.value = lastOut; lastOut = ''; } $('#tr-out').innerHTML = ''; drawDir(); };
 const norm = s => s.replace(/[\s.,!?。，！？~]/g, '');
 const phraseHit = t => { for (const g of PHRASES) for (const [k, z] of g.rows) { if (dir === 'ko' && norm(k) === norm(t)) return z; if (dir === 'zh' && norm(z) === norm(t)) return k; } return ''; };
 function chunks(t) { /* MyMemory는 한 번에 500바이트까지 */
@@ -600,17 +601,45 @@ ACT.translate = async () => {
 };
 const dictHelp = () => openSheet('음성 입력 방법', `<p>이 화면에서는 브라우저 음성 인식을 쓸 수 없습니다. 아이폰 키보드의 받아쓰기는 그대로 동작합니다.</p><ol class="steps"><li>설정 > 일반 > 키보드 > 키보드에서 "중국어(간체)"를 추가합니다.</li><li>번역 입력창을 누르고 지구본 키로 중국어 키보드를 고릅니다.</li><li>키보드의 마이크를 누르고 상대방에게 말해 달라고 합니다.</li><li>글자가 입력되면 "번역"을 누릅니다.</li></ol><button class="btn main wide" data-act="focustr">입력창으로 가기</button>`);
 ACT.focustr = () => { closeSheet(); trIn.focus(); };
-const listenUI = on => { const b = $('[data-act=listen]'); b.classList.toggle('warn', on); $('span', b).textContent = on ? '멈추기' : '말하기'; };
+const listenUI = st => { const b = $('[data-act=listen]'); b.classList.toggle('warn', st === 'on'); b.setAttribute('aria-pressed', st === 'on'); $('span', b).textContent = { off: '말하기', on: '듣는 중', end: '정리 중' }[st]; };
+/* 아이폰은 인식이 끝나도 종료 신호(onend)를 보내지 않을 때가 있어, 타이머로 반드시 초기화합니다. */
+function stopListen(send) {
+  const s = rec; if (!s || s.ending) return; s.ending = true; s.send = send; clearTimeout(s.quiet); listenUI('end');
+  try { send ? s.r.stop() : s.r.abort(); } catch { /* 이미 끝남 */ }
+  s.force = setTimeout(() => endListen(s), send ? 1200 : 200);
+}
+function endListen(s) {
+  if (s.done) return; s.done = true; [s.quiet, s.force, s.guard].forEach(clearTimeout);
+  const r = s.r; r.onstart = r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch { /* 이미 끝남 */ }
+  if (rec === s) { rec = null; listenUI('off'); }
+  if (s.send === false) return;
+  if (s.got.trim()) { db.set('srOk', 1); trIn.value = s.got.trim(); ACT.translate(); }
+  else if (s.err === 'help') dictHelp();
+  else toast(s.err || '소리가 들리지 않았습니다. 다시 눌러 주세요.');
+}
 ACT.listen = () => {
-  if (rec) { rec.stop(); return; }
+  if (rec) return stopListen(true);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return dictHelp();
-  const r = new SR(); r.lang = dir === 'ko' ? 'ko-KR' : 'zh-CN'; r.interimResults = true; r.continuous = false; let got = '';
-  r.onresult = e => { got = [...e.results].map(x => x[0].transcript).join(''); trIn.value = got; };
-  r.onerror = e => { if (['not-allowed', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(e.error)) dictHelp(); else if (e.error === 'no-speech') toast('소리가 들리지 않았습니다. 다시 눌러 주세요.'); else if (e.error === 'network') toast('음성 인식에는 인터넷 연결이 필요합니다.'); };
-  r.onend = () => { rec = null; listenUI(false); if (got) ACT.translate(); };
-  try { r.start(); rec = r; listenUI(true); } catch { rec = null; listenUI(false); dictHelp(); }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  trBusy++; trIn.value = ''; lastOut = ''; $('#tr-out').innerHTML = '';
+  const r = new SR(), s = rec = { r, got: '', err: '', send: true, done: false, ending: false };
+  r.lang = dir === 'ko' ? 'ko-KR' : 'zh-CN'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  const quiet = ms => { clearTimeout(s.quiet); s.quiet = setTimeout(() => stopListen(true), ms); };
+  r.onstart = () => { clearTimeout(s.guard); if (!s.ending) quiet(9000); };
+  r.onresult = e => { if (s.done) return; clearTimeout(s.guard); s.got = [...e.results].map(x => x[0].transcript).join(''); trIn.value = s.got; if (!s.ending) quiet(2200); };
+  r.onerror = e => {
+    const again = '마이크를 다시 준비했습니다. 한 번 더 눌러 주세요.';
+    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) s.err = db.get('srOk', 0) ? again : 'help';
+    else if (e.error === 'network') s.err = '음성 인식에는 인터넷 연결이 필요합니다.'; else if (e.error !== 'no-speech') s.err = again;
+    clearTimeout(s.force); s.force = setTimeout(() => endListen(s), 300);
+  };
+  r.onend = () => endListen(s);
+  s.guard = setTimeout(() => { s.err ||= '마이크가 켜지지 않았습니다. 한 번 더 눌러 주세요.'; endListen(s); }, 15000);
+  try { r.start(); listenUI('on'); } catch { s.err = '마이크를 다시 준비했습니다. 한 번 더 눌러 주세요.'; endListen(s); }
 };
-ACT.photo = () => $('#photo').click();
+ACT.trclear = () => { stopListen(false); trBusy++; trIn.value = ''; lastOut = ''; $('#tr-out').innerHTML = ''; drawDir(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopListen(false); });
+ACT.photo = () => { stopListen(false); $('#photo').click(); };
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('time')), ms))]);
 let ocr = null;
 async function getOcr() {
@@ -637,7 +666,10 @@ sec('tools').innerHTML = `<div class="head"><h2>여행 도구</h2></div><div cla
 ACT.checks = () => { const c = db.get('checks', {}); openSheet('체크리스트', CHECKS.map((g, i) => `<div><h3>${g.g}</h3>${g.rows.map((r, j) => `<label class="chk"><input type="checkbox" data-check="${i}-${j}" ${c[i + '-' + j] ? 'checked' : ''}><span>${r}</span></label>`).join('')}</div>`).join('') + '<p class="sub">영업 확인은 고덕지도나 대중점평에서 중국어 이름으로 검색해 "元旦营业时间" 공지를 보시면 됩니다.</p>'); };
 ACT.delivery = () => openSheet('호텔 배달 가이드', `<ol class="steps"><li>메이퇀(美团) 또는 타오바오 번개배송(淘宝闪购)을 엽니다.</li><li>주소를 호텔로 바꿉니다. 이동 중에는 현재 위치로 잡히니 꼭 확인하세요.</li><li>가게가 목록에 보이면 배달할 수 있습니다.</li></ol>
 <div class="btns"><button class="btn" data-act="copy" data-t="上海市黄浦区汉口路558号 上海古象杉丽酒店">${ic('copy')}호텔 주소</button><button class="btn" data-act="copymemo">${ic('copy')}요청 메모</button><button class="btn" data-act="copy" data-t="不要放香菜。">${ic('copy')}고수 빼기</button></div><p class="note" lang="zh-CN">${HOTEL_MEMO}</p>` +
-  DELIVERY.map(g => `<div><h3>${g.g}</h3><div class="list" style="margin-top:8px">${g.rows.map(r => `<div class="row"><div><b>${r[0]}</b> ${zh(r[1])}<p class="sub">${r[2]}</p></div><button class="x" data-act="copy" data-t="${r[1]}" aria-label="${r[0]} 중국어 이름 복사">${ic('copy')}</button></div>`).join('')}</div></div>`).join(''));
+  '<p class="sub">가게를 누르면 메뉴별 설명과 맛있게 먹는 법이 열립니다.</p>' +
+  DELIVERY.map(g => `<div><h3>${g.g}</h3><div class="list" style="margin-top:8px">${g.rows.map(([k, z, d, ms]) => `<details class="shop"><summary><span><b>${k}</b> ${zh(z)}<span class="sub">${ms.map(m => FOOD[m][0]).join(', ')}</span></span>${ic('down')}</summary>
+  ${d ? `<p class="sub">${d}</p>` : ''}<button class="btn" data-act="copy" data-t="${z}">${ic('copy')}가게 이름 복사</button>
+  ${ms.map(m => { const [n, about, eat] = FOOD[m]; return `<div class="food"><div class="row"><div><b>${n}</b><br><span class="zh" lang="zh-CN">${m}</span></div><button class="x" data-act="copy" data-t="${m}" aria-label="${n} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m}" data-s="${n}" aria-label="${n} 크게 보기">${ic('grid')}</button></div><p>${about}</p><p class="eat"><b>먹는 법</b> ${eat}</p></div>`; }).join('')}</details>`).join('')}</div></div>`).join('') + '<p class="sub">메뉴 구성은 지점마다 다르고, 일부 중국어 이름은 일반 명칭이라 앱 표기와 조금 다를 수 있습니다. 알레르기가 있으면 주문 전에 재료를 확인하세요.</p>');
 ACT.copymemo = () => { const n = (db.get('room', {}).no || '').trim(); copy(n ? HOTEL_MEMO.replace('____', n) : HOTEL_MEMO, n ? '객실 번호를 넣어 복사했습니다' : '복사했습니다. 객실 번호를 채워 주세요'); };
 ACT.apps = () => openSheet('중국 앱 열기', `<div class="list">${APPS.map(([k, z, d, u, w]) => `<div class="row"><div><b>${k}</b> ${zh(z)}<div class="sub">${d}</div></div><a class="btn" href="${u}">열기</a>${A(w, 'btn', '웹')}</div>`).join('')}</div><p class="sub">"열기"는 앱이 설치되어 있을 때 동작합니다. 없다면 App Store에서 중국어 이름으로 검색해 설치하세요.</p>`);
 ACT.layout = () => { const hide = db.get('hidden', []); openSheet('화면 배치 바꾸기', `<p class="sub">왼쪽 손잡이를 끌거나 화살표로 순서를 바꾸세요. 체크를 풀면 화면에서 숨깁니다.</p><div class="list" id="sorter">${layout().map(k => `<div class="sort" data-k="${k}"><span class="grip">${ic('grip')}</span><b>${SECTIONS[k]}</b><button class="x" data-act="mv" data-d="-1" aria-label="${SECTIONS[k]} 위로">${ic('up')}</button><button class="x" data-act="mv" data-d="1" aria-label="${SECTIONS[k]} 아래로">${ic('down')}</button><label class="chk"><input type="checkbox" data-show="${k}" aria-label="${SECTIONS[k]} 보이기" ${hide.includes(k) ? '' : 'checked'}></label></div>`).join('')}</div><button class="btn wide" data-act="layreset">처음 배치로 되돌리기</button>`); };

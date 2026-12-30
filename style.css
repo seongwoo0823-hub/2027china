@@ -60,6 +60,9 @@ label.f{display:grid;gap:5px;font-size:14px;color:var(--sub);font-weight:600;min
 .list{display:grid}.list>*{padding:12px 0;border-top:1px solid var(--line)}.list>:first-child{border-top:0;padding-top:2px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px}.row>:first-child{min-width:0;flex:1}
 
+.shop summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;cursor:pointer;list-style:none}.shop summary::-webkit-details-marker{display:none}.shop summary .sub{display:block}.shop summary svg{color:var(--sub);transition:transform .2s}.shop[open] summary svg{transform:rotate(180deg)}.shop[open]>:not(summary){margin-top:10px}
+.food{padding:13px 14px;border-radius:16px;background:var(--verdi-soft);font-size:15px;display:grid;gap:7px}.food .zh{color:var(--ink);font-size:16px}.eat{padding-top:7px;border-top:1px solid var(--line)}.eat b{color:var(--lamp);margin-right:4px}
+
 /* 날씨 */
 .wx-now{display:flex;align-items:center;gap:14px}.wx-now>svg{width:58px;height:58px;stroke-width:1.3;color:var(--lamp)}
 .wx-t{font-size:50px;line-height:1;font-weight:300;letter-spacing:-.03em}.wx-now .sub{font-size:14px}
