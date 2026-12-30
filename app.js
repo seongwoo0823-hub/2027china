@@ -1025,6 +1025,24 @@ ACT.install = async () => {
   if (bip) { const p = bip; bip = null; p.prompt(); return; }
   openSheet('앱 설치 방법', `<h3>아이폰 (Safari)</h3><ol class="steps"><li>이 페이지를 Safari에서 엽니다. 카카오톡 안에서 열렸다면 "Safari로 열기"를 먼저 누르세요.</li><li>공유 버튼 ${ic('send')}을 누릅니다. 보이지 않으면 ··· 메뉴 안에 있습니다.</li><li>"홈 화면에 추가"를 누릅니다.</li><li>"웹 앱으로 열기"가 보이면 켜 둔 채 "추가"를 누릅니다.</li></ol><h3>안드로이드 (Chrome)</h3><ol class="steps"><li>오른쪽 위 ⋮ 메뉴를 누릅니다.</li><li>"홈 화면에 추가" 또는 "앱 설치"를 누릅니다.</li></ol><p class="note">출국 전에 설치하고 인터넷이 될 때 한 번 열어 두세요. 입력한 내용은 Safari와 설치된 앱에 따로 저장되니 설치한 뒤 입력하는 편이 좋습니다.</p>`);
 };
+/* 강력 새로 고침: 서버에서 앱 파일을 전부 새로 받은 뒤에만 저장본을 바꿉니다. 입력한 내용은 건드리지 않습니다. */
+const APP_FILES = ['', 'index.html', 'style.css', 'data.js', 'app.js', 'sw.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js'];
+let refreshing = false;
+ACT.refresh = async b => {
+  if (refreshing) return; refreshing = true; b.classList.add('spin'); stopListen(false); toast('최신 버전을 받는 중입니다');
+  const wait = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(ok, ms))]);
+  try {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 25000), stamp = Date.now(); let files;
+    try { files = await Promise.all(APP_FILES.map(async f => { const u = new URL(f, baseURL()).href, r = await fetch(`${u}?fresh=${stamp}`, { cache: 'no-store', signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return { u, body: await r.blob(), type: r.headers.get('Content-Type') || '' }; })); } finally { clearTimeout(t); }
+    if ('serviceWorker' in navigator) {
+      const g = await wait(navigator.serviceWorker.getRegistration().catch(() => null), 3000);
+      if (g) { await wait(g.update().catch(() => {}), 10000); const w = g.installing || g.waiting; if (w && w.state !== 'activated') await wait(new Promise(ok => w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') ok(); })), 15000); }
+    }
+    if ('caches' in window) for (const k of await caches.keys()) if (/^sh-v/.test(k)) { const s = await caches.open(k); await Promise.all(files.map(f => s.put(f.u, new Response(f.body, { headers: { 'Content-Type': f.type } })))); }
+    try { sessionStorage.setItem('sh.fresh', '1'); } catch { /* 저장소 사용 불가 */ }
+    location.reload();
+  } catch { refreshing = false; b.classList.remove('spin'); toast('새로 받지 못했습니다. 인터넷 연결을 확인해 주세요. 지금 화면은 그대로 쓸 수 있습니다.'); }
+};
 ACT.theme = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; db.set('theme', t); toast(t === 'dark' ? '어두운 테마' : '밝은 테마'); };
 ACT.top = () => scrollTo({ top: 0 });
 ACT.wxcity = () => { wxMode = 'city'; db.set('wxMode', wxMode); loadWx(); };
@@ -1059,7 +1077,9 @@ addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(() =>
 /* ───────── 시작 ───────── */
 initMove(); drawPayers(); drawNow(); drawPlan();
 if (window.L) { dayMap = makeMap($('#daymap')); dayLayer = L.layerGroup().addTo(dayMap); shareMap = makeMap($('#sharemap')); shareLayer = L.layerGroup().addTo(shareMap); shareMap.setView([PLACES.hotel.lat, PLACES.hotel.lng], 14); }
-drawMove(); fxInfo(); fxSync('c'); drawMoney(); drawMeet(); drawPeople(true); drawGroup(); drawDir(); drawPh(); applyLayout(); loadWx(); loadRate(); readHash();
+drawMove(); fxInfo(); fxSync('c'); drawMoney(); drawMeet(); drawPeople(true); drawGroup(); drawDir(); drawPh(); applyLayout();
+const fresh = (() => { try { const f = sessionStorage.getItem('sh.fresh'); sessionStorage.removeItem('sh.fresh'); return !!f; } catch { return false; } })();
+loadWx(fresh); loadRate(fresh && rate.auto); readHash(); if (fresh) toast('최신 상태로 새로 고쳤습니다');
 if (group) join();
 let hot = nextStop().next?.it.id;
 setInterval(() => { const h = nextStop(), k = h.next?.it.id; if (k !== hot) { hot = k; drawPlan(); } }, 6e4);
@@ -1068,5 +1088,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { lo
 addEventListener('online', () => { loadWx(true); loadRate(); });
 if ('serviceWorker' in navigator && window.isSecureContext) {
   const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; if (performance.now() < 15000 && !sheet.open && !big.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) location.reload(); else toast('새 버전을 받았습니다. 앱을 다시 열면 적용됩니다.'); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || refreshing) return; if (performance.now() < 15000 && !sheet.open && !big.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) location.reload(); else toast('새 버전을 받았습니다. 앱을 다시 열면 적용됩니다.'); });
 }

@@ -34,7 +34,7 @@ h3{font-size:16px;font-weight:700}
 .num{font-variant-numeric:tabular-nums}
 
 .top{position:fixed;inset:0 0 auto;z-index:20;padding:var(--safe-t) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));height:calc(var(--safe-t) + var(--head));display:flex;align-items:center;justify-content:space-between;background:var(--deep);color:#fff}
-.brand{display:flex;align-items:baseline;gap:8px;min-height:44px;align-items:center}.brand b{font-size:18px}.brand span{font-size:15px;opacity:.8}
+.brand{display:flex;align-items:baseline;gap:8px;min-height:44px;align-items:center}.brand{white-space:nowrap}.brand b{font-size:18px}.brand span{font-size:15px;opacity:.8}
 .top-actions{display:flex;gap:6px}
 .icon-btn{width:44px;height:44px;display:grid;place-items:center;border-radius:14px}
 .top .icon-btn{background:rgba(255,255,255,.13)}
@@ -63,6 +63,7 @@ label.f{display:grid;gap:5px;font-size:14px;color:var(--sub);font-weight:600;min
 .shop summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;cursor:pointer;list-style:none}.shop summary::-webkit-details-marker{display:none}.shop summary .sub{display:block}.shop summary svg{color:var(--sub);transition:transform .2s}.shop[open] summary svg{transform:rotate(180deg)}.shop[open]>:not(summary){margin-top:10px}
 .food{padding:13px 14px;border-radius:16px;background:var(--verdi-soft);font-size:15px;display:grid;gap:7px}.food .zh{color:var(--ink);font-size:16px}.eat{padding-top:7px;border-top:1px solid var(--line)}.eat b{color:var(--lamp);margin-right:4px}
 
+.icon-btn.spin svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 /* 지금 할 일·새 기능 */
 .nowmain{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center}.nowmain .pic{width:48px;height:48px;border-radius:16px;background:var(--lamp-soft);color:var(--lamp);display:grid;place-items:center}.nowmain .sub{display:block}
 .nowtime{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);text-align:center;padding:12px 0;border-block:1px solid var(--line)}.nowtime>*+*{border-left:1px solid var(--line)}.nowtime .sub{display:block;font-size:13px}.nowtime b{font-size:18px;white-space:nowrap}.nowtime .hurry b{color:var(--red)}
@@ -154,5 +155,5 @@ dialog{border:0;color:var(--ink);padding:0}
 .toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 92px);transform:translateX(-50%);background:#0b2324;color:#fff;padding:12px 18px;border-radius:16px;font-size:15px;z-index:99;width:max-content;max-width:calc(100% - 40px);text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 .steps{padding-left:22px;display:grid;gap:9px}
 .shimmer{min-height:120px;display:grid;place-items:center;color:var(--sub)}
-@media(max-width:350px){.stop,.leg{grid-template-columns:44px 22px minmax(0,1fr)}.wx-t{font-size:42px}.infos button{font-size:14px}}
+@media(max-width:350px){.brand span{display:none}.brand b{font-size:17px}.stop,.leg{grid-template-columns:44px 22px minmax(0,1fr)}.wx-t{font-size:42px}.infos button{font-size:14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
