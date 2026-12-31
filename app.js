@@ -63,14 +63,14 @@ const getPos = (fresh = 20000) => new Promise((ok, no) => {
 });
 
 /* ───────── 팝업 ───────── */
-const sheet = $('#sheet'), big = $('#big');
-const lock = () => document.documentElement.classList.toggle('locked', !!(sheet.open || big.open));
+const sheet = $('#sheet'), big = $('#big'), pbox = $('#fphoto');
+const lock = () => document.documentElement.classList.toggle('locked', !!(sheet.open || big.open || pbox.open));
 function openSheet(title, html) {
   $('#sheet-title').textContent = title; $('#sheet-body').innerHTML = html;
   if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; lock();
 }
 const closeSheet = () => sheet.open && sheet.close();
-[sheet, big].forEach(d => { d.addEventListener('close', lock); d.addEventListener('click', e => { if (e.target === d && d === sheet) d.close(); }); });
+[sheet, big, pbox].forEach(d => { d.addEventListener('close', lock); d.addEventListener('click', e => { if (e.target === d && d === sheet) d.close(); }); });
 function showBig(text, sub = '') { big.classList.toggle('long', text.length > 45); $('#big-zh').textContent = text; $('#big-sub').textContent = sub; if (!big.open) big.showModal(); lock(); }
 
 /* ───────── 좌표·지도 링크 ───────── */
@@ -298,6 +298,50 @@ ACT.driver = b => { const p = PLACES[b.dataset.p]; showBig(`请到：\n${p.zh}\n
 ACT.bigtext = b => showBig(b.dataset.t, b.dataset.s || '');
 ACT.speakbig = () => speak($('#big-zh').textContent);
 ACT.closebig = () => big.close();
+
+/* ───────── 음식 사진 ───────── */
+const FOODC = 'sh-food', foodURL = k => new URL(`food/${k}.jpg`, baseURL()).href;
+const pic = (z, k, cls = '') => DISH[z] ? `<button type="button" class="pic ${cls}" data-act="fphoto" data-z="${esc(z)}" data-k="${esc(k)}" aria-label="${esc(k)} 사진 크게 보기"><img src="food/${DISH[z][0]}.jpg" alt="" width="480" height="360" ${cls ? '' : 'loading="lazy"'}>${DISH[z][1] && !cls ? '<em>비슷한 음식</em>' : ''}</button>` : '';
+const menuGrid = l => `<div class="menu pics">${l.map(m => `<div>${pic(m[1], m[0])}<b>${esc(m[0])}</b><br>${zh(m[1])}</div>`).join('')}</div>`;
+document.addEventListener('error', e => { if (e.target.matches?.('.pic img')) e.target.closest('.pic').classList.add('off'); else if (e.target.id === 'ph-img') pbox.classList.add('off'); }, true);
+let gal = [], gi = 0;
+function drawPhoto() {
+  const [z, k] = gal[gi], [f, sim] = DISH[z], [by, lic, file] = PHOTOS[f], pk = Object.values(PLACES).flatMap(p => p.picks || []).find(m => m.zh === z), about = pk ? [pk.about, pk.eat] : FOOD[z] ? FOOD[z].slice(1) : null;
+  pbox.classList.remove('off'); pbox.scrollTop = 0; $('#ph-img').src = `food/${f}.jpg`; $('#ph-img').alt = sim ? `${sim} 사진` : `${k} 사진`;
+  $('#ph-body').innerHTML = `${sim ? `<p class="note"><b>비슷한 음식 사진입니다.</b> 사진 속 음식: ${esc(sim)}</p>` : ''}
+  <div class="row"><div><h2>${esc(k)}</h2><div class="zhname" lang="zh-CN">${esc(z)}</div></div><button class="x" data-act="speak" data-t="${esc(z)}" aria-label="중국어로 듣기">${ic('sound')}</button><button class="x" data-act="copy" data-t="${esc(z)}" aria-label="중국어 이름 복사">${ic('copy')}</button></div>
+  ${about ? `<p>${about[0]}</p><p class="eat"><b>먹는 법</b> ${about[1]}</p>` : ''}
+  ${gal.length > 1 ? `<div class="pnav"><button class="btn" data-act="phmove" data-d="-1">${ic('up')}이전</button><span class="num" aria-live="polite">${gi + 1} / ${gal.length}</span><button class="btn" data-act="phmove" data-d="1">다음${ic('down')}</button></div>` : ''}
+  ${A('https://image.baidu.com/search/index?tn=baiduimage&word=' + encodeURIComponent(z), 'btn wide', ic('camera') + '중국 사이트에서 실제 사진 더 보기')}
+  <p class="sub">예시 사진이라 가게에서 나오는 모양과 다를 수 있습니다. 사진: ${esc(by)}, ${lic}, ${A('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(file.replace(/ /g, '_')), '', '위키미디어 공용')} (자르고 줄였습니다)</p>`;
+}
+ACT.fphoto = b => {
+  const all = [...(b.closest('details, #sheet-body') || b.parentElement).querySelectorAll('.pic')].filter(x => x.offsetWidth || x === b), seen = new Set();
+  gal = all.map(x => [x.dataset.z, x.dataset.k]).filter(([z]) => !seen.has(z) && seen.add(z)); gi = Math.max(0, gal.findIndex(x => x[0] === b.dataset.z));
+  drawPhoto(); if (!pbox.open) pbox.showModal(); lock();
+};
+ACT.phmove = b => { gi = (gi + +b.dataset.d + gal.length) % gal.length; const d = b.dataset.d; drawPhoto(); pbox.querySelector(`[data-act=phmove][data-d="${d}"]`)?.focus({ preventScroll: true }); };
+ACT.closephoto = () => pbox.close();
+{ let sx = null, sy = 0; const im = $('#ph-img'); im.addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+  im.addEventListener('touchend', e => { if (sx === null || gal.length < 2) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { gi = (gi + (dx < 0 ? 1 : -1) + gal.length) % gal.length; drawPhoto(); } }, { passive: true }); }
+addEventListener('keydown', e => { if (pbox.open && gal.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { gi = (gi + (e.key === 'ArrowRight' ? 1 : -1) + gal.length) % gal.length; drawPhoto(); } });
+/* 가게별 사진 모아 보기 */
+let fs = -1;
+const shopOf = id => SHOPS.findIndex(s => s.zh.replace(/\(.*/, '') === PLACES[id].zh.replace(/\(.*/, ''));
+ACT.foods = b => { if (b?.dataset.p) fs = shopOf(b.dataset.p); drawFoods(); };
+function drawFoods() {
+  const l = fs < 0 ? SHOPS : [SHOPS[fs]];
+  openSheet('음식 사진', `<label class="f">가게<select id="fd-s"><option value="-1">전체 보기</option>${SHOPS.map((s, i) => `<option value="${i}" ${i === fs ? 'selected' : ''}>${esc(s.ko)} ${esc(s.zh)}</option>`).join('')}</select></label>
+  <p class="sub">사진을 누르면 크게 보이고, 옆으로 밀면 다음 음식으로 넘어갑니다.</p>${l.map(s => `<div><h3>${esc(s.ko)} ${zh(s.zh)}</h3>${menuGrid(s.menu)}</div>`).join('')}
+  ${fs < 0 ? '' : `<button class="btn main wide" data-act="ordshop" data-i="${fs}">${ic('dish')}수량 골라 주문 카드 만들기</button>`}`);
+}
+ACT.ordshop = b => { const i = +b.dataset.i; if (i !== ord.s) { ord.s = i; ord.q = {}; ord.x = ''; } drawOrder(); };
+async function foodCount() { try { const c = await caches.open(FOODC), k = new Set((await c.keys()).map(r => r.url)); return Object.keys(PHOTOS).filter(x => k.has(foodURL(x))).length; } catch { return 0; } }
+let foodBusy = false;
+async function saveFoods() { /* 인터넷 없이도 보이도록 한 장씩 미리 받아 둡니다. */
+  if (foodBusy || !('caches' in window) || !navigator.onLine || navigator.connection?.saveData) return; foodBusy = true;
+  try { const c = await caches.open(FOODC); for (const k of Object.keys(PHOTOS)) { const u = foodURL(k); if (await c.match(u)) continue; const r = await fetch(u); if (!r.ok) break; await c.put(u, r); } } catch { /* 다음에 열 때 이어서 받습니다. */ } foodBusy = false; if ($('#off')) drawOff();
+}
 ACT.close = closeSheet;
 ACT.copy = b => copy(b.dataset.t);
 ACT.speak = b => speak(b.dataset.t, b.dataset.l || 'zh-CN');
@@ -319,7 +363,7 @@ function drawPlan() {
     <div class="stop ${done[it.id] ? 'done' : ''} ${now ? 'now' : ''}" id="it-${esc(it.id)}"><div class="t num">${hm(it.min)}${it.end > it.min ? `<small>~${hm(it.end)}</small>` : ''}${it.min >= 1440 ? '<small>다음 날</small>' : ''}</div><div class="dot"></div><div class="body">
     <div class="line"><button class="open" data-act="item" data-id="${esc(it.id)}"><span class="pic">${ic(p.icon)}</span><span><h3>${esc(nameOf(it))}${now ? `<em>${cur ? '지금' : '다음'}</em>` : ''}${it.fix === 1 ? '<em class="res">예약</em>' : ''}</h3>${p.zh ? zh(p.zh) : ''}</span></button><button class="tick" data-act="done" data-id="${esc(it.id)}" aria-pressed="${!!done[it.id]}" aria-label="${esc(nameOf(it))} 완료">${ic('check')}</button></div>
     ${it.note && (full || !done[it.id]) ? `<p class="memo">${esc(it.note)}</p>` : ''}${full && it.cost && it.cost[1] ? `<p class="memo num">5명 약 ${range(it.cost[0], it.cost[1])}</p>` : ''}
-    <div class="quick">${p.custom || !full ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${p.picks ? `<button data-act="picks" data-p="${it.p}" data-id="${esc(it.id)}">${ic('cake')}추천 메뉴 ${p.picks.length}</button>` : ''}${full && tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
+    <div class="quick">${p.custom || !full ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${p.picks ? `<button data-act="picks" data-p="${it.p}" data-id="${esc(it.id)}">${ic('cake')}추천 메뉴 ${p.picks.length}</button>` : ''}${!p.custom && p.menu && !p.picks ? `<button data-act="foods" data-p="${it.p}">${ic('dish')}음식 사진 ${p.menu.length}</button>` : ''}${full && tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
   });
   html += '</ol>' + (d.items.length ? '' : '<p class="sub">일정이 없습니다. 추가 버튼으로 넣어 보세요.</p>') + `<div class="acts"><button data-act="shiftnext">${ic('clock')}미루기</button><button data-act="sync">${ic('people')}주고받기</button><button data-act="cal">${ic('calendar')}캘린더</button></div><p class="sub">금액은 추정치이며 선택 일정과 쇼핑은 합계에서 뺐습니다. 시각은 모두 상하이 현지시간(한국보다 1시간 늦음)입니다.</p>${undoBtn()}`;
   sec('plan').innerHTML = html;
@@ -333,7 +377,7 @@ ACT.leg = b => { const a = PLACES[b.dataset.a], c = PLACES[b.dataset.b]; openShe
 ACT.rate = b => { const p = PLACES[b.dataset.p]; openSheet('중국 평점 확인', `<div><b>${p.ko}</b><div class="zhname" lang="zh-CN">${p.zh}</div></div><p class="sub">대중점평(大众点评)은 중국에서 가장 많이 쓰는 평점 앱입니다. 누르면 검색어 "${esc(kw(p))}"도 함께 복사되니, 검색 결과가 바로 뜨지 않으면 붙여넣으세요.</p><div class="btns"><button class="btn main" data-act="dpapp" data-p="${b.dataset.p}">${ic('star')}대중점평 앱</button><a class="btn" data-act="dpcopy" data-p="${b.dataset.p}" href="${esc(links.dpWeb(p))}" target="_blank" rel="noopener">${ic('star')}대중점평 웹</a>${A(links.find(p), 'btn', ic('map') + '고덕지도 평점')}</div><p class="sub">두 평점 모두 앱을 설치하고 보는 편이 정확합니다. 대중점평 웹은 로그인이 필요합니다.</p>`); };
 ACT.picks = b => {
   const id = b.dataset.p, p = PLACES[id]; if (!p?.picks) return;
-  openSheet(`${p.ko} 추천 메뉴`, `<div class="zh" lang="zh-CN">${p.zh}</div>${p.picks.map(m => `<div class="food"><div class="row"><div><b>${m.ko}</b><br><span class="zh" lang="zh-CN">${m.zh}</span></div><button class="x" data-act="copy" data-t="${m.zh}" aria-label="${m.ko} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m.zh}" data-s="${m.ko}" aria-label="${m.ko} 크게 보기">${ic('grid')}</button></div><p class="num"><b>${cny(m.price)}</b> <span class="sub">약 ${won(m.price * rate.v)}</span></p><p>${m.about}</p>${m.tip ? `<p class="sub">${m.tip}</p>` : ''}<p class="eat"><b>먹는 법</b> ${m.eat}</p></div>`).join('')}
+  openSheet(`${p.ko} 추천 메뉴`, `<div class="zh" lang="zh-CN">${p.zh}</div>${p.picks.map(m => `<div class="food">${pic(m.zh, m.ko)}<div class="row"><div><b>${m.ko}</b><br><span class="zh" lang="zh-CN">${m.zh}</span></div><button class="x" data-act="copy" data-t="${m.zh}" aria-label="${m.ko} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m.zh}" data-s="${m.ko}" aria-label="${m.ko} 크게 보기">${ic('grid')}</button></div><p class="num"><b>${cny(m.price)}</b> <span class="sub">약 ${won(m.price * rate.v)}</span></p><p>${m.about}</p>${m.tip ? `<p class="sub">${m.tip}</p>` : ''}<p class="eat"><b>먹는 법</b> ${m.eat}</p></div>`).join('')}
   <button class="btn main wide" data-act="order" data-p="${id}">${ic('dish')}수량 골라 주문 카드 만들기</button><button class="btn wide" data-act="item" data-id="${esc(b.dataset.id)}">${ic('pin')}가게 정보 보기</button><p class="sub">SNS 후기 가격이라 지점과 시기에 따라 다를 수 있습니다. 원화는 앱의 환율로 계산했습니다.</p>`);
 };
 ACT.dpapp = async b => { const p = PLACES[b.dataset.p]; copy(kw(p), '검색어를 복사했습니다'); location.href = links.dpApp(p); };
@@ -346,7 +390,7 @@ ACT.item = b => {
   ${p.note ? `<p class="note">${p.note}</p>` : ''}
   <dl class="kv"><dt>일정</dt><dd class="num">${d.label}(${d.dow}) ${hm(it.min)}${it.end > it.min ? '~' + hm(it.end) : ''}</dd><dt>영업</dt><dd>${p.hours}</dd>${p.price ? `<dt>가격</dt><dd>${p.price}</dd>` : ''}<dt>주소</dt><dd lang="zh-CN">${p.addr}</dd><dt>전화</dt><dd class="num">${tel ? esc(telFmt(tel)) : '확인된 번호가 없습니다. 대중점평(大众点评)에서 확인해 아래에 저장하세요.'}${tel && !phones[id] && p.telNote ? `<div class="sub">${p.telNote}</div>` : ''}</dd></dl>
   ${p.picks ? `<button class="btn main wide" data-act="picks" data-p="${id}" data-id="${esc(it.id)}">${ic('cake')}SNS 추천 메뉴 ${p.picks.length}가지와 가격 보기</button>` : ''}
-  ${p.menu ? `<div><h3>메뉴</h3><div class="menu" style="margin-top:8px">${p.menu.map(m => `<div>${m[0]}<br>${zh(m[1])}</div>`).join('')}</div></div><div class="btns"><button class="btn main" data-act="order" data-p="${id}">${ic('dish')}주문 카드 만들기</button><button class="btn" data-act="bigtext" data-t="${esc(p.menu.map(m => m[1]).join('\n'))}" data-s="${esc(p.menu.map(m => m[0]).join(', '))}">${ic('grid')}메뉴 크게 보기</button></div>` : ''}
+  ${p.menu ? `<div><h3>메뉴</h3>${menuGrid(p.menu)}</div><div class="btns"><button class="btn main" data-act="order" data-p="${id}">${ic('dish')}주문 카드 만들기</button><button class="btn" data-act="bigtext" data-t="${esc(p.menu.map(m => m[1]).join('\n'))}" data-s="${esc(p.menu.map(m => m[0]).join(', '))}">${ic('grid')}메뉴 크게 보기</button></div>` : ''}
   <div><h3>더 보기</h3><div class="btns" style="margin-top:8px">${A(links.amap(p), 'btn', ic('map') + '고덕지도')}${tel ? `<button class="btn" data-act="rate" data-p="${id}">${ic('star')}중국 평점</button>` : ''}<button class="btn" data-act="navme" data-p="${id}">${ic('gps')}교통편 비교</button></div></div>
   <details class="fold" ${tel ? '' : 'open'}><summary>전화번호 직접 저장</summary><input type="tel" data-phone="${id}" aria-label="전화번호 직접 저장" value="${esc(phones[id] || '')}" placeholder="확인한 번호를 입력하세요"></details>
   <button class="btn wide" data-act="edititem" data-id="${esc(it.id)}">${ic('edit')}이 일정 수정</button>`);
@@ -711,7 +755,7 @@ $('#photo').onchange = async e => {
 };
 
 /* ───────── 8. 도구 ───────── */
-const TOOLS = [['식당·택시에서', [['order', 'dish', '주문 카드', '수량 골라 중국어로'], ['driver', 'car', '호텔 주소', '기사님께 보여주기'], ['delivery', 'bike', '배달 가이드', '메뉴 설명·먹는 법'], ['apps', 'grid', '중국 앱 열기', '결제·택시·평점']]], ['일행과 함께', [['sync', 'people', '주고받기', '일정·지출 합치기'], ['settle', 'wallet', '자동 정산', '누가 얼마 보낼지']]], ['준비·설정', [['checks', 'list', '체크리스트', '준비물·예약 확인'], ['offline', 'wifi', '오프라인 점검', '인터넷 없이 쓰기'], ['cal', 'calendar', '캘린더 내보내기', '출발 알림 받기'], ['layout', 'updown', '화면 배치', '순서 바꾸기·숨기기'], ['install', 'install', '앱 설치 방법', '홈 화면에 추가']]]];
+const TOOLS = [['식당·택시에서', [['foods', 'camera', '음식 사진', '메뉴를 사진으로 보기'], ['order', 'dish', '주문 카드', '수량 골라 중국어로'], ['driver', 'car', '호텔 주소', '기사님께 보여주기'], ['delivery', 'bike', '배달 가이드', '메뉴 설명·먹는 법'], ['apps', 'grid', '중국 앱 열기', '결제·택시·평점']]], ['일행과 함께', [['sync', 'people', '주고받기', '일정·지출 합치기'], ['settle', 'wallet', '자동 정산', '누가 얼마 보낼지']]], ['준비·설정', [['checks', 'list', '체크리스트', '준비물·예약 확인'], ['offline', 'wifi', '오프라인 점검', '인터넷 없이 쓰기'], ['cal', 'calendar', '캘린더 내보내기', '출발 알림 받기'], ['layout', 'updown', '화면 배치', '순서 바꾸기·숨기기'], ['install', 'install', '앱 설치 방법', '홈 화면에 추가']]]];
 sec('tools').innerHTML = `<div class="head"><h2>여행 도구</h2></div>${TOOLS.map(([g, l]) => `<h3 class="part">${g}</h3><div class="tools">${l.map(([a, i, t, d]) => `<button data-act="${a}" ${a === 'driver' ? 'data-p="hotel"' : ''}>${ic(i)}<span>${t}<span class="sub">${d}</span></span></button>`).join('')}</div>`).join('')}`;
 ACT.checks = () => { const c = db.get('checks', {}); openSheet('체크리스트', CHECKS.map((g, i) => `<div><h3>${g.g}</h3>${g.rows.map((r, j) => `<label class="chk"><input type="checkbox" data-check="${i}-${j}" ${c[i + '-' + j] ? 'checked' : ''}><span>${r}</span></label>`).join('')}</div>`).join('') + '<p class="sub">영업 확인은 고덕지도나 대중점평에서 중국어 이름으로 검색해 "元旦营业时间" 공지를 보시면 됩니다.</p>'); };
 ACT.delivery = () => openSheet('호텔 배달 가이드', `<ol class="steps"><li>메이퇀(美团) 또는 타오바오 번개배송(淘宝闪购)을 엽니다.</li><li>주소를 호텔로 바꿉니다. 이동 중에는 현재 위치로 잡히니 꼭 확인하세요.</li><li>가게가 목록에 보이면 배달할 수 있습니다.</li></ol>
@@ -719,7 +763,7 @@ ACT.delivery = () => openSheet('호텔 배달 가이드', `<ol class="steps"><li
   '<p class="sub">가게를 누르면 메뉴별 설명과 맛있게 먹는 법이 열립니다.</p>' +
   DELIVERY.map(g => `<div><h3>${g.g}</h3><div class="list" style="margin-top:8px">${g.rows.map(([k, z, d, ms]) => `<details class="shop"><summary><span><b>${k}</b> ${zh(z)}<span class="sub">${ms.map(m => FOOD[m][0]).join(', ')}</span></span>${ic('down')}</summary>
   ${d ? `<p class="sub">${d}</p>` : ''}<button class="btn" data-act="copy" data-t="${z}">${ic('copy')}가게 이름 복사</button>
-  ${ms.map(m => { const [n, about, eat] = FOOD[m]; return `<div class="food"><div class="row"><div><b>${n}</b><br><span class="zh" lang="zh-CN">${m}</span></div><button class="x" data-act="copy" data-t="${m}" aria-label="${n} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m}" data-s="${n}" aria-label="${n} 크게 보기">${ic('grid')}</button></div><p>${about}</p><p class="eat"><b>먹는 법</b> ${eat}</p></div>`; }).join('')}</details>`).join('')}</div></div>`).join('') + '<p class="sub">메뉴 구성은 지점마다 다르고, 일부 중국어 이름은 일반 명칭이라 앱 표기와 조금 다를 수 있습니다. 알레르기가 있으면 주문 전에 재료를 확인하세요.</p>');
+  ${ms.map(m => { const [n, about, eat] = FOOD[m]; return `<div class="food">${pic(m, n)}<div class="row"><div><b>${n}</b><br><span class="zh" lang="zh-CN">${m}</span></div><button class="x" data-act="copy" data-t="${m}" aria-label="${n} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m}" data-s="${n}" aria-label="${n} 크게 보기">${ic('grid')}</button></div><p>${about}</p><p class="eat"><b>먹는 법</b> ${eat}</p></div>`; }).join('')}</details>`).join('')}</div></div>`).join('') + '<p class="sub">메뉴 구성은 지점마다 다르고, 일부 중국어 이름은 일반 명칭이라 앱 표기와 조금 다를 수 있습니다. 알레르기가 있으면 주문 전에 재료를 확인하세요.</p>');
 ACT.copymemo = () => { const n = (db.get('room', {}).no || '').trim(); copy(n ? HOTEL_MEMO.replace('____', n) : HOTEL_MEMO, n ? '객실 번호를 넣어 복사했습니다' : '복사했습니다. 객실 번호를 채워 주세요'); };
 ACT.apps = () => openSheet('중국 앱 열기', `<div class="list">${APPS.map(([k, z, d, u, w]) => `<div class="row"><div><b>${k}</b> ${zh(z)}<div class="sub">${d}</div></div><a class="btn" href="${u}">열기</a>${A(w, 'btn', '웹')}</div>`).join('')}</div><p class="sub">"열기"는 앱이 설치되어 있을 때 동작합니다. 없다면 App Store에서 중국어 이름으로 검색해 설치하세요.</p>`);
 ACT.layout = () => { const hide = [...hiddenSet()]; openSheet('화면 배치 바꾸기', `<p class="sub">왼쪽 손잡이를 끌거나 화살표로 순서를 바꾸세요. 위 네 가지는 일정 화면 안의 순서, 나머지는 아래 메뉴의 순서입니다. 체크를 풀면 숨깁니다.</p><div class="list" id="sorter">${layout().map(k => `<div class="sort" data-k="${k}"><span class="grip">${ic('grip')}</span><b>${SECTIONS[k]}</b><button class="x" data-act="mv" data-d="-1" aria-label="${SECTIONS[k]} 위로">${ic('up')}</button><button class="x" data-act="mv" data-d="1" aria-label="${SECTIONS[k]} 아래로">${ic('down')}</button><label class="chk"><input type="checkbox" data-show="${k}" aria-label="${SECTIONS[k]} 보이기" ${hide.includes(k) ? '' : 'checked'} ${k === 'tools' ? 'disabled' : ''}></label></div>`).join('')}</div><button class="btn wide" data-act="layreset">처음 배치로 되돌리기</button>`); };
@@ -983,7 +1027,7 @@ function orderSub() { const m = SHOPS[ord.s].menu; return [...m.filter(x => ord.
 function drawOrder(keep) {
   const y = sheet.scrollTop, m = SHOPS[ord.s].menu, bad = m.filter(x => ord.q[x[1]] && ord.a.some(i => ALG[i][2]?.test(x[1]))), chip = (g, i, t, on) => `<button data-act="ordt" data-g="${g}" data-i="${i}" aria-pressed="${on}">${t}</button>`, has = !!orderText();
   openSheet('주문 카드', `<label class="f">가게<select id="or-s">${SHOPS.map((s, i) => `<option value="${i}" ${i === ord.s ? 'selected' : ''}>${esc(s.ko)} ${esc(s.zh)}</option>`).join('')}</select></label>
-  <div class="list">${m.map(x => `<div class="row"><div><b>${esc(x[0])}</b><br>${zh(x[1])}</div><div class="step"><button data-act="ordq" data-m="${esc(x[1])}" data-d="-1" aria-label="${esc(x[0])} 하나 빼기" ${ord.q[x[1]] ? '' : 'disabled'}>−</button><b class="num" aria-live="polite">${ord.q[x[1]] || 0}</b><button data-act="ordq" data-m="${esc(x[1])}" data-d="1" aria-label="${esc(x[0])} 하나 더하기">+</button></div></div>`).join('')}</div>
+  <div class="list">${m.map(x => `<div class="row">${pic(x[1], x[0], 'mini')}<div><b>${esc(x[0])}</b><br>${zh(x[1])}</div><div class="step"><button data-act="ordq" data-m="${esc(x[1])}" data-d="-1" aria-label="${esc(x[0])} 하나 빼기" ${ord.q[x[1]] ? '' : 'disabled'}>−</button><b class="num" aria-live="polite">${ord.q[x[1]] || 0}</b><button data-act="ordq" data-m="${esc(x[1])}" data-d="1" aria-label="${esc(x[0])} 하나 더하기">+</button></div></div>`).join('')}</div>
   <label class="f">목록에 없는 메뉴 (중국어)<input type="text" id="or-x" maxlength="60" lang="zh-CN" value="${esc(ord.x)}" placeholder="메뉴판에서 복사한 이름"></label>
   <div><h3>요청</h3><div class="wrap">${REQ.map((r, i) => chip('r', i, r[0], ord.r.includes(i))).join('')}</div></div><div><h3>알레르기</h3><div class="wrap">${ALG.map((r, i) => chip('a', i, r[0], ord.a.includes(i))).join('')}</div></div>
   ${bad.length ? `<p class="note"><b>확인이 필요한 메뉴:</b> ${bad.map(x => esc(x[0])).join(', ')}. 고른 알레르기 재료가 들어갈 가능성이 높습니다.</p>` : ''}${ord.a.length ? '<p class="sub">재료 안내는 메뉴 이름으로 추정한 것이라 완전하지 않습니다. 표시가 없는 메뉴도 꼭 직원에게 확인하세요.</p>' : ''}
@@ -1031,10 +1075,10 @@ async function offState() {
   try { for (const k of await caches.keys()) if (/^sh-v/.test(k) && await (await caches.open(k)).match(new URL('app.js', baseURL()).href)) s.core = true; const c = await caches.open('sh-ocr'); for (const [f] of OCRF) if (await c.match(ocrURL(f))) s.ocr++; } catch { s.ok = false; } return s;
 }
 async function drawOff() {
-  const s = await offState(), w = wx?.at, st = (ok, t, d) => `<div class="row"><div><b>${t}</b><div class="sub">${d}</div></div><span class="${ok ? 'good' : 'wait'}">${ok ? ic('check') + '준비됨' : '필요'}</span></div>`; if (!$('#off')) return;
-  $('#off').innerHTML = `<div class="list">${st(s.core, '일정·장소·회화·주문 카드', s.core ? '인터넷 없이 열립니다.' : '인터넷이 연결된 상태로 앱을 다시 한 번 열어 주세요.')}${st(s.ocr === OCRF.length, '사진 속 중국어 읽기', '읽기만 됩니다. 한국어 번역에는 인터넷이 필요합니다.')}${st(!!w, '날씨', w ? `${ago(w)}에 받은 정보를 보여 줍니다.` : '받은 날씨가 없습니다.')}${st(!!rate.got, '환율', `1元 = ${rate.v.toFixed(2)}원으로 계산합니다.`)}</div>${s.ocr < OCRF.length ? `<button class="btn main wide" data-act="offget" ${dl ? 'disabled' : ''}>${ic('install')}사진 인식 파일 받기 (약 6MB)</button><p class="sub num" id="off-p" role="status"></p>` : s.core ? '<p class="note">출국 준비가 끝났습니다. 비행기 모드로 바꾼 뒤 앱을 한 번 열어 직접 확인해 보세요.</p>' : ''}`;
+  const s = await offState(), fc = await foodCount(), fa = Object.keys(PHOTOS).length, w = wx?.at, st = (ok, t, d) => `<div class="row"><div><b>${t}</b><div class="sub">${d}</div></div><span class="${ok ? 'good' : 'wait'}">${ok ? ic('check') + '준비됨' : '필요'}</span></div>`; if (!$('#off')) return;
+  $('#off').innerHTML = `<div class="list">${st(s.core, '일정·장소·회화·주문 카드', s.core ? '인터넷 없이 열립니다.' : '인터넷이 연결된 상태로 앱을 다시 한 번 열어 주세요.')}${st(fc === fa, '음식 사진', fc === fa ? '인터넷 없이 볼 수 있습니다.' : `${fa}장 중 ${fc}장을 받았습니다. 인터넷이 될 때 앱을 열어 두면 나머지를 자동으로 받습니다.`)}${st(s.ocr === OCRF.length, '사진 속 중국어 읽기', '읽기만 됩니다. 한국어 번역에는 인터넷이 필요합니다.')}${st(!!w, '날씨', w ? `${ago(w)}에 받은 정보를 보여 줍니다.` : '받은 날씨가 없습니다.')}${st(!!rate.got, '환율', `1元 = ${rate.v.toFixed(2)}원으로 계산합니다.`)}</div>${s.ocr < OCRF.length ? `<button class="btn main wide" data-act="offget" ${dl ? 'disabled' : ''}>${ic('install')}사진 인식 파일 받기 (약 6MB)</button><p class="sub num" id="off-p" role="status"></p>` : s.core && fc === fa ? '<p class="note">출국 준비가 끝났습니다. 비행기 모드로 바꾼 뒤 앱을 한 번 열어 직접 확인해 보세요.</p>' : ''}`;
 }
-ACT.offline = () => { openSheet('오프라인 준비 점검', `<div id="off" class="stack"><p class="sub">확인하는 중입니다.</p></div><div><h3>인터넷이 꼭 필요한 기능</h3><p class="sub">지도 그림, 고덕지도 길찾기, 문장 번역, 음성 인식, 위치 공유, 새 날씨와 환율입니다. 자주 쓰는 표현과 숫자 계산은 인터넷 없이도 됩니다.</p></div>`); drawOff(); };
+ACT.offline = () => { saveFoods(); openSheet('오프라인 준비 점검', `<div id="off" class="stack"><p class="sub">확인하는 중입니다.</p></div><div><h3>인터넷이 꼭 필요한 기능</h3><p class="sub">지도 그림, 고덕지도 길찾기, 문장 번역, 음성 인식, 위치 공유, 새 날씨와 환율입니다. 자주 쓰는 표현과 숫자 계산은 인터넷 없이도 됩니다.</p></div>`); drawOff(); };
 ACT.offget = async b => {
   if (dl) return; dl = true; b.disabled = true; const tot = OCRF.reduce((a, f) => a + f[1], 0); let got = 0; const say = t => { const e = $('#off-p'); if (e) e.textContent = t; };
   try {
@@ -1058,7 +1102,7 @@ ACT.install = async () => {
   openSheet('앱 설치 방법', `<h3>아이폰 (Safari)</h3><ol class="steps"><li>이 페이지를 Safari에서 엽니다. 카카오톡 안에서 열렸다면 "Safari로 열기"를 먼저 누르세요.</li><li>공유 버튼 ${ic('send')}을 누릅니다. 보이지 않으면 ··· 메뉴 안에 있습니다.</li><li>"홈 화면에 추가"를 누릅니다.</li><li>"웹 앱으로 열기"가 보이면 켜 둔 채 "추가"를 누릅니다.</li></ol><h3>안드로이드 (Chrome)</h3><ol class="steps"><li>오른쪽 위 ⋮ 메뉴를 누릅니다.</li><li>"홈 화면에 추가" 또는 "앱 설치"를 누릅니다.</li></ol><p class="note">출국 전에 설치하고 인터넷이 될 때 한 번 열어 두세요. 입력한 내용은 Safari와 설치된 앱에 따로 저장되니 설치한 뒤 입력하는 편이 좋습니다.</p>`);
 };
 /* 강력 새로 고침: 서버에서 앱 파일을 전부 새로 받은 뒤에만 저장본을 바꿉니다. 입력한 내용은 건드리지 않습니다. */
-const APP_FILES = ['', 'index.html', 'style.css', 'data.js', 'app.js', 'sw.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js'];
+const APP_FILES = ['', 'index.html', 'style.css', 'data.js', 'photos.js', 'app.js', 'sw.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js'];
 let refreshing = false;
 ACT.refresh = async b => {
   if (refreshing) return; refreshing = true; b.classList.add('spin'); stopListen(false); toast('최신 버전을 받는 중입니다');
@@ -1098,7 +1142,7 @@ document.addEventListener('change', e => {
   else if (false) { /* 예산은 저장 버튼으로 */ }
   else if (t.id === 'sh-from') { sh.id = t.value; drawShift(); } else if (t.id === 'sh-all') { sh.all = t.checked; drawShift(); }
   else if (t.id === 'sy-plan' || t.id === 'sy-money') prepSync(); else if (t.id === 'ics-al') makeIcs();
-  else if (t.id === 'or-s') { ord.s = +t.value; ord.q = {}; ord.x = ''; drawOrder(true); }
+  else if (t.id === 'fd-s') { fs = +t.value; drawFoods(); } else if (t.id === 'or-s') { ord.s = +t.value; ord.q = {}; ord.x = ''; drawOrder(true); }
   else if (t.id === 'me-name') db.set('me', t.value.trim());
   else if (t.dataset.check) { const c = db.get('checks', {}); t.checked ? c[t.dataset.check] = 1 : delete c[t.dataset.check]; db.set('checks', c); }
   else if (t.dataset.show) { const h = new Set(db.get('hidden', [])); t.checked ? h.delete(t.dataset.show) : h.add(t.dataset.show); db.set('hidden', [...h]); applyLayout(); }
@@ -1110,12 +1154,13 @@ drawMove(); fxInfo(); fxSync('c'); drawMoney(); drawMeet(); drawPeople(true); dr
 const fresh = (() => { try { const f = sessionStorage.getItem('sh.fresh'); sessionStorage.removeItem('sh.fresh'); return !!f; } catch { return false; } })();
 loadWx(fresh); loadRate(fresh && rate.auto); readHash(); if (fresh) toast('최신 상태로 새로 고쳤습니다');
 if (group) join();
+setTimeout(saveFoods, 5000);
 let hot = nextStop().next?.it.id;
 setInterval(() => { const h = nextStop(), k = h.next?.it.id; if (k !== hot) { hot = k; drawPlan(); } }, 6e4);
 setInterval(() => { if (!document.hidden && !sec('now').contains(document.activeElement)) drawNow(); }, 3e4);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadWx(); loadRate(); drawPlan(); drawMeet(); drawPeople(); drawNow(); } });
-addEventListener('online', () => { loadWx(true); loadRate(); });
+addEventListener('online', () => { saveFoods(); loadWx(true); loadRate(); });
 if ('serviceWorker' in navigator && window.isSecureContext) {
   const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || refreshing) return; if (performance.now() < 15000 && !sheet.open && !big.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) location.reload(); else toast('새 버전을 받았습니다. 앱을 다시 열면 적용됩니다.'); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || refreshing) return; if (performance.now() < 15000 && !sheet.open && !big.open && !pbox.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) location.reload(); else toast('새 버전을 받았습니다. 앱을 다시 열면 적용됩니다.'); });
 }

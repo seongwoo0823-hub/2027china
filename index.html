@@ -42,10 +42,12 @@ document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: da
   <button data-go="tools"><svg aria-hidden="true"><use href="#i-grid"/></svg>도구</button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"><div class="sheet-head"><h2 id="sheet-title"></h2><button class="icon-btn plain" data-act="close" aria-label="닫기"><svg><use href="#i-close"/></svg></button></div><div id="sheet-body"></div></dialog>
+<dialog id="fphoto" aria-label="음식 사진"><div class="ph-top"><img id="ph-img" alt="" width="480" height="360"><button class="icon-btn" data-act="closephoto" aria-label="닫기"><svg><use href="#i-close"/></svg></button></div><div id="ph-body"></div></dialog>
 <dialog id="big" aria-label="크게 보기"><button class="icon-btn plain" data-act="closebig" aria-label="닫기"><svg><use href="#i-close"/></svg></button><p id="big-zh" lang="zh-CN"></p><p id="big-sub"></p><button class="btn main" data-act="speakbig"><svg><use href="#i-sound"/></svg>소리로 들려주기</button></dialog>
 <input type="file" id="photo" accept="image/*" hidden>
 <noscript><p style="padding:80px 20px">이 앱은 자바스크립트가 켜져 있어야 동작합니다.</p></noscript>
 <script src="data.js"></script>
+<script src="photos.js"></script>
 <script src="vendor/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
