@@ -191,19 +191,36 @@ function optsHTML(a, b, m, o) {
 }
 
 /* ───────── 섹션 틀 ───────── */
-const SECTIONS = { now: '지금 할 일', weather: '날씨', info: '여행 정보', plan: '일정', move: '이동', money: '예산·환율', share: '위치 공유', trans: '번역·중국어 인식', tools: '여행 도구' };
+const SECTIONS = { now: '지금 할 일', weather: '날씨', info: '여행 정보', plan: '일정', move: '이동', share: '위치 공유', money: '예산·환율', trans: '번역·중국어 인식', tools: '여행 도구' };
 const layout = () => { const o = db.get('order', []).filter(k => SECTIONS[k]); return [...new Set([...(o.includes('now') ? [] : ['now']), ...o, ...Object.keys(SECTIONS)])]; };
 const main = $('#main');
 main.innerHTML = Object.keys(SECTIONS).map(k => `<section id="sec-${k}" class="${k === 'info' ? '' : 'card'}" aria-label="${SECTIONS[k]}"></section>`).join('') +
   `<footer class="foot">날씨 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.met.no/" target="_blank" rel="noopener">MET Norway</a> / 환율 <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> / 번역 <a href="https://mymemory.translated.net/" target="_blank" rel="noopener">MyMemory</a><br>영업시간·전화번호는 2026-12-30 웹 자료 기준이며 방문 전 확인이 필요합니다.</footer>`;
 const sec = k => $('#sec-' + k);
-function applyLayout() {
-  const hide = db.get('hidden', []), foot = $('.foot');
-  layout().forEach(k => { main.insertBefore(sec(k), foot); sec(k).hidden = hide.includes(k); });
-  document.querySelectorAll('.dock button').forEach(b => { b.hidden = hide.includes(b.dataset.go); });
-  maps.forEach(m => m.invalidateSize()); markDock();
+/* 아래 메뉴를 누르면 그 화면만 보입니다. 일정 화면에는 지금 할 일·날씨·정보·일정이 함께 있습니다. */
+const HOME = ['now', 'weather', 'info', 'plan'], tabOf = k => k === 'home' || HOME.includes(k) ? 'home' : k;
+const hiddenSet = () => new Set(db.get('hidden', []).filter(k => SECTIONS[k] && k !== 'tools'));
+let tab = 'home'; const scrolls = {}, stale = { move: true, share: true };
+const jump = y => scrollTo({ top: y, behavior: 'instant' });
+const tabUsable = (t, hide) => t === 'home' ? HOME.some(k => !hide.has(k)) : !hide.has(t);
+function showTab(t, top) {
+  const hide = hiddenSet(); if (!tabUsable(t, hide)) t = [...new Set(layout().map(tabOf))].find(x => tabUsable(x, hide));
+  const change = t !== tab; if (change) scrolls[tab] = scrollY; tab = t;
+  Object.keys(SECTIONS).forEach(k => { sec(k).hidden = hide.has(k) || tabOf(k) !== t; });
+  document.querySelectorAll('.dock button').forEach(b => { b.hidden = !tabUsable(b.dataset.go, hide); b.dataset.go === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  if (change || top) jump(top ? 0 : scrolls[t] || 0);
+  if (t === 'move' || t === 'share') requestAnimationFrame(() => { if (tab !== t) return; maps.forEach(m => m.invalidateSize()); if (stale[t]) { stale[t] = false; t === 'move' ? drawMove() : drawPeople(true); } });
 }
-function go(k) { closeSheet(); sec(k).hidden || sec(k).scrollIntoView(); }
+function applyLayout() {
+  const foot = $('.foot'), dock = $('.dock'), o = layout();
+  o.forEach(k => main.insertBefore(sec(k), foot));
+  [...new Set(o.map(tabOf))].forEach(t => { const b = dock.querySelector(`[data-go=${t}]`); if (b) dock.append(b); });
+  showTab(tab);
+}
+function go(k) { /* 다른 곳에서 특정 화면을 열 때 */
+  closeSheet(); const t = tabOf(k); showTab(t, true); if (t === 'home' && k !== 'home' && !sec(k).hidden) sec(k).scrollIntoView({ behavior: 'instant' });
+}
+const shown = id => !!document.getElementById(id)?.offsetWidth;
 
 /* ───────── 1. 날씨 ───────── */
 const WMO = c => c === 0 ? ['맑음', 'sun'] : c <= 2 ? ['구름 조금', 'partly'] : c === 3 ? ['흐림', 'cloud'] : c <= 48 ? ['안개', 'fog'] : c <= 67 || (c >= 80 && c <= 82) ? ['비', 'rain'] : c <= 77 || c === 85 || c === 86 ? ['눈', 'snow'] : ['뇌우', 'storm'];
@@ -238,9 +255,9 @@ function drawWx(msg) {
   const tip = `${td.length ? `여행 기간 최저 ${Math.round(lo)}°입니다. ` : ''}${lo <= 2 ? '두꺼운 패딩과 장갑을 챙기세요. 강변(와이탄 外滩)은 더 춥습니다.' : lo <= 9 ? '코트나 경량 패딩에 목도리를 챙기세요.' : '겉옷 하나면 충분합니다.'}`;
   const old = Date.now() - wx.at > 3 * 36e5;
   sec('weather').innerHTML = head + `<div class="wx-now">${ic(icon === 'sun' && !w.day ? 'moon' : icon)}<div class="wx-t num">${Math.round(w.t)}°</div><div><b>${label}</b><div class="sub">체감 ${Math.round(w.feel)}°, 습도 ${Math.round(w.hum)}%<br>바람 ${Math.round(w.wind)}km/h</div></div></div>
-  <div class="wx-hours num">${w.hours.map(h => `<div><span class="sub">${h.h}시</span>${ic(WMO(h.c)[1] === 'sun' && (h.h < 7 || h.h > 17) ? 'moon' : WMO(h.c)[1])}<b>${Math.round(h.t)}°</b>${h.p != null ? `<span class="sub">${h.p}%</span>` : ''}</div>`).join('')}</div>
+  <div class="wx-hours num" ${db.get('wxh', false) ? '' : 'hidden'}>${w.hours.map(h => `<div><span class="sub">${h.h}시</span>${ic(WMO(h.c)[1] === 'sun' && (h.h < 7 || h.h > 17) ? 'moon' : WMO(h.c)[1])}<b>${Math.round(h.t)}°</b>${h.p != null ? `<span class="sub">${h.p}%</span>` : ''}</div>`).join('')}</div>
   <div class="wx-days num">${w.days.map(d => `<div class="${trip.has(d.d) ? 'trip' : ''}"><b>${+d.d.slice(5, 7)}/${+d.d.slice(8)}</b>${ic(WMO(d.c)[1])}<span>${Math.round(d.hi)}°</span><span class="sub">${Math.round(d.lo)}°</span></div>`).join('')}</div>
-  <p class="note" style="margin-top:12px">${tip}${w.days.some(d => trip.has(d.d) && [61, 63, 65, 80, 81, 82].includes(d.c)) ? ' 여행 중 비 예보가 있어 우산도 챙기세요.' : ''}</p>
+  <p class="wx-tip">${tip}${w.days.some(d => trip.has(d.d) && [61, 63, 65, 80, 81, 82].includes(d.c)) ? ' 여행 중 비 예보가 있어 우산도 챙기세요.' : ''}</p><button class="more" data-act="wxh" aria-expanded="${!!db.get('wxh', false)}">${db.get('wxh', false) ? '시간별 날씨 접기' : '시간별 날씨 보기'}${ic(db.get('wxh', false) ? 'up' : 'down')}</button>
   ${old || msg ? `<p class="sub" style="margin-top:8px">${esc(msg || '')} ${ago(wx.at)}에 받은 정보입니다.</p>` : ''}`;
 }
 async function loadWx(force) {
@@ -292,24 +309,24 @@ function dayTotals(d) {
   return { lo, hi, mv, stay };
 }
 function drawPlan() {
-  const d = itin[dayIdx], t = dayTotals(d), { cur, next } = nextStop(), hot = (cur || next)?.it.id;
-  let html = `<div class="head"><h2>일정</h2><button class="btn" data-act="additem">${ic('plus')}추가</button></div>
-  <div class="acts"><button data-act="sync">${ic('people')}주고받기</button><button data-act="cal">${ic('calendar')}캘린더</button><button data-act="shiftnext">${ic('clock')}미루기</button></div>
-  <div class="days">${itin.map((x, i) => `<button data-act="day" data-i="${i}" aria-pressed="${i === dayIdx}"><b class="num">${x.label}</b>${x.dow}요일</button>`).join('')}</div>
-  <div class="sum num"><div><b>${dur(t.stay)}</b>머무는 시간</div><div><b>약 ${dur(t.mv)}</b>이동 시간</div><div><b>${range(t.lo, t.hi)}</b>5명 예상</div></div><ol class="tl">`;
+  const detail = db.get('detail', false), d = itin[dayIdx], t = dayTotals(d), { cur, next } = nextStop(), hot = (cur || next)?.it.id;
+  let html = `<div class="head"><h2>일정</h2><div class="hbtns"><button class="btn" data-act="detail" aria-pressed="${detail}">${detail ? '간단히' : '자세히'}</button><button class="btn" data-act="additem">${ic('plus')}추가</button></div></div>
+  <div class="days">${itin.map((x, i) => `<button data-act="day" data-i="${i}" aria-pressed="${i === dayIdx}"><b class="num">${x.label}</b> ${x.dow}<span class="vh">요일</span></button>`).join('')}</div>
+  <div class="sum num"><div><b>${dur(t.stay)}</b>머무는 시간</div><div><b>약 ${dur(t.mv)}</b>이동 시간</div><div><b>${range(t.lo, t.hi)}</b>5명 예상</div></div>${detail ? '' : '<p class="hint">장소를 누르면 길찾기, 전화, 메뉴가 열립니다.</p>'}<ol class="tl ${detail ? '' : 'brief'}">`;
   d.items.forEach((it, i) => {
-    const p = placeOf(it), l = legInfo(d.items[i - 1], it), tel = telOf(it.p), now = it.id === hot;
+    const p = placeOf(it), l = legInfo(d.items[i - 1], it), tel = telOf(it.p), now = it.id === hot, full = detail || now;
     html += `<li>${l ? `<div class="leg ${l.mode === 'walk' ? 'walk' : ''}"><span></span><i></i><button data-act="leg" data-a="${d.items[i - 1].p}" data-b="${it.p}" data-m="${d.items[i - 1].end}">${ic(MODE[l.mode][1])}${esc(l.text)}</button></div>` : ''}
     <div class="stop ${done[it.id] ? 'done' : ''} ${now ? 'now' : ''}" id="it-${esc(it.id)}"><div class="t num">${hm(it.min)}${it.end > it.min ? `<small>~${hm(it.end)}</small>` : ''}${it.min >= 1440 ? '<small>다음 날</small>' : ''}</div><div class="dot"></div><div class="body">
     <div class="line"><button class="open" data-act="item" data-id="${esc(it.id)}"><span class="pic">${ic(p.icon)}</span><span><h3>${esc(nameOf(it))}${now ? `<em>${cur ? '지금' : '다음'}</em>` : ''}${it.fix === 1 ? '<em class="res">예약</em>' : ''}</h3>${p.zh ? zh(p.zh) : ''}</span></button><button class="tick" data-act="done" data-id="${esc(it.id)}" aria-pressed="${!!done[it.id]}" aria-label="${esc(nameOf(it))} 완료">${ic('check')}</button></div>
-    ${it.note ? `<p class="memo">${esc(it.note)}</p>` : ''}${it.cost && it.cost[1] ? `<p class="memo num">5명 약 ${range(it.cost[0], it.cost[1])}</p>` : ''}
-    <div class="quick">${p.custom ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${p.picks ? `<button data-act="picks" data-p="${it.p}" data-id="${esc(it.id)}">${ic('cake')}추천 메뉴 ${p.picks.length}</button>` : ''}${tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
+    ${it.note && (full || !done[it.id]) ? `<p class="memo">${esc(it.note)}</p>` : ''}${full && it.cost && it.cost[1] ? `<p class="memo num">5명 약 ${range(it.cost[0], it.cost[1])}</p>` : ''}
+    <div class="quick">${p.custom || !full ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${p.picks ? `<button data-act="picks" data-p="${it.p}" data-id="${esc(it.id)}">${ic('cake')}추천 메뉴 ${p.picks.length}</button>` : ''}${full && tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
   });
-  html += '</ol>' + (d.items.length ? '' : '<p class="sub">일정이 없습니다. 추가 버튼으로 넣어 보세요.</p>') + `<p class="sub">금액은 추정치이며 선택 일정과 쇼핑은 합계에서 뺐습니다. 시각은 모두 상하이 현지시간(한국보다 1시간 늦음)입니다.</p>${undoBtn()}`;
+  html += '</ol>' + (d.items.length ? '' : '<p class="sub">일정이 없습니다. 추가 버튼으로 넣어 보세요.</p>') + `<div class="acts"><button data-act="shiftnext">${ic('clock')}미루기</button><button data-act="sync">${ic('people')}주고받기</button><button data-act="cal">${ic('calendar')}캘린더</button></div><p class="sub">금액은 추정치이며 선택 일정과 쇼핑은 합계에서 뺐습니다. 시각은 모두 상하이 현지시간(한국보다 1시간 늦음)입니다.</p>${undoBtn()}`;
   sec('plan').innerHTML = html;
 }
 const findItem = id => { for (const d of itin) { const i = d.items.findIndex(x => x.id === id); if (i >= 0) return { d, i, it: d.items[i] }; } return null; };
-ACT.day = b => { dayIdx = +b.dataset.i; drawPlan(); drawMove(); };
+ACT.day = b => { dayIdx = +b.dataset.i; drawPlan(); drawMove(); if (tab === 'home' && sec('plan').getBoundingClientRect().top < 0) sec('plan').scrollIntoView({ behavior: 'instant' }); };
+ACT.detail = () => { db.set('detail', !db.get('detail', false)); drawPlan(); };
 ACT.done = b => { const id = b.dataset.id; done[id] ? delete done[id] : done[id] = 1; db.set('done', done); drawPlan(); drawNow(); };
 ACT.shiftnext = () => { const { next } = nextStop(), d = itin[dayIdx], it = next?.d === d ? next.it : d.items.find(x => x.fix !== 2); if (!it) return toast('미룰 일정이 없습니다.'); ACT.shift({ dataset: { id: it.id } }); };
 ACT.leg = b => { const a = PLACES[b.dataset.a], c = PLACES[b.dataset.b]; openSheet('이동 방법', `<p><b>${a.ko}</b> ${zh(a.zh)}<br>→ <b>${c.ko}</b> ${zh(c.zh)}</p>` + optsHTML(a, c, +b.dataset.m, { luggage: b.dataset.a === 'pvg' || b.dataset.b === 'pvg' }) + `<div class="btns"><button class="btn" data-act="driver" data-p="${b.dataset.b}">${ic('car')}기사님께 보여주기</button>${A(links.nav(null, c, 'bus'), 'btn', ic('gps') + '현재 위치에서 출발')}</div>`); };
@@ -325,12 +342,13 @@ ACT.item = b => {
   const f = findItem(b.dataset.id); if (!f) return; const { it, d } = f, p = placeOf(it), id = it.p, tel = telOf(id);
   if (p.custom) return openSheet(nameOf(it), `${it.zh ? `<div class="zhname" lang="zh-CN">${esc(it.zh)}</div>` : ''}<p class="num">${d.label} ${hm(it.min)}~${hm(it.end)}</p>${it.note ? `<p>${esc(it.note)}</p>` : ''}<div class="btns">${it.zh ? A(links.amap({ zh: it.zh }), 'btn', ic('map') + '고덕지도') : ''}<button class="btn" data-act="edititem" data-id="${esc(it.id)}">${ic('edit')}일정 수정</button></div>`);
   openSheet(p.ko, `<div class="row"><div class="zhname" lang="zh-CN">${p.zh}</div><button class="x" data-act="speak" data-t="${esc(p.zh)}" aria-label="중국어로 듣기">${ic('sound')}</button><button class="x" data-act="copy" data-t="${esc(p.zh)}" aria-label="중국어 이름 복사">${ic('copy')}</button></div>
-  <dl class="kv"><dt>일정</dt><dd class="num">${d.label}(${d.dow}) ${hm(it.min)}${it.end > it.min ? '~' + hm(it.end) : ''}</dd><dt>주소</dt><dd lang="zh-CN">${p.addr}</dd><dt>영업</dt><dd>${p.hours}</dd>${p.price ? `<dt>가격</dt><dd>${p.price}</dd>` : ''}<dt>전화</dt><dd class="num">${tel ? esc(telFmt(tel)) : '확인된 번호가 없습니다. 대중점평(大众点评)에서 확인해 아래에 저장하세요.'}${tel && !phones[id] && p.telNote ? `<div class="sub">${p.telNote}</div>` : ''}</dd></dl>
+  <div class="big3">${A(links.nav(null, p, 'bus'), 'btn main', ic('route') + '길찾기')}${tel ? telBtn(tel) : `<button class="btn" data-act="rate" data-p="${id}">${ic('star')}평점·번호</button>`}<button class="btn" data-act="driver" data-p="${id}">${ic('car')}기사님께</button></div>
   ${p.note ? `<p class="note">${p.note}</p>` : ''}
-  <div class="btns">${tel ? telBtn(tel, 'btn main') : ''}${A(links.amap(p), 'btn', ic('map') + '고덕지도')}${A(links.nav(null, p, 'bus'), 'btn', ic('route') + '고덕 길찾기')}<button class="btn" data-act="rate" data-p="${id}">${ic('star')}중국 평점</button><button class="btn" data-act="driver" data-p="${id}">${ic('car')}기사님께</button><button class="btn" data-act="navme" data-p="${id}">${ic('gps')}교통편 비교</button></div>
+  <dl class="kv"><dt>일정</dt><dd class="num">${d.label}(${d.dow}) ${hm(it.min)}${it.end > it.min ? '~' + hm(it.end) : ''}</dd><dt>영업</dt><dd>${p.hours}</dd>${p.price ? `<dt>가격</dt><dd>${p.price}</dd>` : ''}<dt>주소</dt><dd lang="zh-CN">${p.addr}</dd><dt>전화</dt><dd class="num">${tel ? esc(telFmt(tel)) : '확인된 번호가 없습니다. 대중점평(大众点评)에서 확인해 아래에 저장하세요.'}${tel && !phones[id] && p.telNote ? `<div class="sub">${p.telNote}</div>` : ''}</dd></dl>
   ${p.picks ? `<button class="btn main wide" data-act="picks" data-p="${id}" data-id="${esc(it.id)}">${ic('cake')}SNS 추천 메뉴 ${p.picks.length}가지와 가격 보기</button>` : ''}
-  ${p.menu ? `<div><h3>추천 메뉴</h3><div class="menu" style="margin-top:8px">${p.menu.map(m => `<div>${m[0]}<br>${zh(m[1])}</div>`).join('')}</div></div><button class="btn wide" data-act="bigtext" data-t="${esc(p.menu.map(m => m[1]).join('\n'))}" data-s="${esc(p.menu.map(m => m[0]).join(', '))}">메뉴 이름 크게 보여주기</button><button class="btn main wide" data-act="order" data-p="${id}">${ic('dish')}수량 골라 주문 카드 만들기</button>` : ''}
-  <label class="f">전화번호 직접 저장<input type="tel" data-phone="${id}" value="${esc(phones[id] || '')}" placeholder="확인한 번호를 입력하세요"></label>
+  ${p.menu ? `<div><h3>메뉴</h3><div class="menu" style="margin-top:8px">${p.menu.map(m => `<div>${m[0]}<br>${zh(m[1])}</div>`).join('')}</div></div><div class="btns"><button class="btn main" data-act="order" data-p="${id}">${ic('dish')}주문 카드 만들기</button><button class="btn" data-act="bigtext" data-t="${esc(p.menu.map(m => m[1]).join('\n'))}" data-s="${esc(p.menu.map(m => m[0]).join(', '))}">${ic('grid')}메뉴 크게 보기</button></div>` : ''}
+  <div><h3>더 보기</h3><div class="btns" style="margin-top:8px">${A(links.amap(p), 'btn', ic('map') + '고덕지도')}${tel ? `<button class="btn" data-act="rate" data-p="${id}">${ic('star')}중국 평점</button>` : ''}<button class="btn" data-act="navme" data-p="${id}">${ic('gps')}교통편 비교</button></div></div>
+  <details class="fold" ${tel ? '' : 'open'}><summary>전화번호 직접 저장</summary><input type="tel" data-phone="${id}" aria-label="전화번호 직접 저장" value="${esc(phones[id] || '')}" placeholder="확인한 번호를 입력하세요"></details>
   <button class="btn wide" data-act="edititem" data-id="${esc(it.id)}">${ic('edit')}이 일정 수정</button>`);
 };
 function itemForm(it, di) {
@@ -378,7 +396,7 @@ function makeMap(el, key) {
   return m;
 }
 const mapBox = id => `<div class="mapwrap"><div class="map" id="${id}"></div><button class="btn maplock">지도 움직이기</button><p class="mapmsg" hidden>지도 그림을 받지 못했습니다. 아래 고덕지도(高德地图) 버튼을 이용해 주세요.</p></div>`;
-sec('move').innerHTML = `<div class="head"><h2>이동</h2><button class="btn" data-act="gps">${ic('gps')}내 위치에서</button></div><div class="stack"><div class="stack"><label class="f">출발<select id="mv-a"></select></label><label class="f">도착<select id="mv-b"></select></label><div id="mv-opts"></div></div><h3 id="mv-title" style="margin-top:8px"></h3>${mapBox('daymap')}<div id="mv-rec"></div></div>`;
+sec('move').innerHTML = `<div class="head"><h2>이동</h2><button class="btn" data-act="gps">${ic('gps')}내 위치에서</button></div><div class="stack"><div class="stack"><div class="ab"><div class="stack"><label class="f">출발<select id="mv-a"></select></label><label class="f">도착<select id="mv-b"></select></label></div><button class="x" data-act="mvswap" aria-label="출발과 도착 바꾸기">${ic('updown')}</button></div><div id="mv-opts"></div></div><h3 id="mv-title" class="part"></h3><div class="seg" id="mv-days" role="group" aria-label="날짜"></div>${mapBox('daymap')}<div id="mv-rec"></div></div>`;
 let mvA = '', mvB = '';
 function initMove() {
   const { cur, next } = nextStop(), all = itin.flatMap(d => d.items), n = next?.it || all.at(-1), i = all.indexOf(n);
@@ -390,6 +408,7 @@ function drawOpts() {
   const a = mvA === 'me' ? { ...here, ko: '내 위치' } : PLACES[mvA], b = PLACES[mvB], d = dist(a, b);
   $('#mv-opts').innerHTML = d < 60 ? '<p class="note">같은 장소입니다. 출발지나 도착지를 바꿔 주세요.</p>' : d > 3e5 ? `<p class="note">지금은 상하이에서 멀리 계십니다. 상하이 도착 후 다시 눌러 주세요.</p>` : `<p class="sub num" style="margin-bottom:8px">상하이 현재 시각 ${hm(shMin())} 기준</p>` + optsHTML(a, b, shMin(), { luggage: mvA === 'pvg' || mvB === 'pvg' });
 }
+ACT.mvswap = () => { if (mvA === 'me') return toast('내 위치는 출발지로만 쓸 수 있습니다.'); [mvA, mvB] = [mvB, mvA]; drawOpts(); };
 ACT.gps = async b => { b.disabled = true; try { here = await getPos(); mvA = 'me'; drawOpts(); toast(`현재 위치를 찾았습니다 (오차 약 ${here.acc}m)`); } catch (e) { toast(e.message); } b.disabled = false; };
 ACT.navme = async b => { try { here = await getPos(); } catch (e) { return toast(e.message); } const p = PLACES[b.dataset.p]; if (dist(here, p) > 3e5) return toast('지금은 상하이에서 멀리 계십니다. 상하이에서 다시 눌러 주세요.'); openSheet('여기서 길찾기', `<p><b>내 위치 → ${p.ko}</b> ${zh(p.zh)}</p>` + optsHTML({ ...here, ko: '내 위치' }, p, shMin(), { luggage: b.dataset.p === 'pvg' })); };
 
@@ -415,14 +434,14 @@ function suggest(d) {
 }
 function drawMove() {
   const d = itin[dayIdx], pts = d.items.filter(x => PLACES[x.p]);
-  $('#mv-title').textContent = `${d.label} 동선 지도`;
+  $('#mv-title').textContent = `${d.label} 동선 지도`; $('#mv-days').innerHTML = itin.map((x, i) => `<button data-act="day" data-i="${i}" aria-pressed="${i === dayIdx}">${x.label} ${x.dow}</button>`).join('');
   drawOpts();
   if (dayMap) {
     dayLayer.clearLayers(); const ll = pts.map(x => [PLACES[x.p].lat, PLACES[x.p].lng]);
     if (ll.length > 1) L.polyline(ll, { color: '#0f6b63', weight: 4, opacity: .75, dashArray: '2 8' }).addTo(dayLayer);
     const by = {}; pts.forEach((x, i) => (by[x.p] ||= []).push(i + 1));
     Object.entries(by).forEach(([k, n]) => { const p = PLACES[k], w = n.length > 1 ? 22 + n.join(',').length * 6 : 26; L.marker([p.lat, p.lng], { title: p.ko, icon: L.divIcon({ className: 'pinno', html: n.join(','), iconSize: [w, 26] }) }).bindPopup(`<b>${p.ko}</b><br>${zh(p.zh)}<br>${A(links.amap(p), '', '고덕지도에서 열기')}`).addTo(dayLayer); });
-    if (ll.length) dayMap.fitBounds(ll, { padding: [34, 34], maxZoom: 15, animate: false });
+    if (!shown('daymap')) stale.move = true; else if (ll.length) dayMap.fitBounds(ll, { padding: [34, 34], maxZoom: 15, animate: false });
   }
   const s = suggest(d), km = pts.slice(1).reduce((t, x, i) => t + roadKm(PLACES[pts[i].p], PLACES[x.p]), 0), changed = db.get('itin', null);
   $('#mv-rec').innerHTML = `<div class="stack"><h3>동선 추천</h3><p class="sub">식사·예약 시간은 그대로 두고 자유 일정의 순서만 비교합니다. 이날 총 이동 거리는 약 ${km.toFixed(1)}km입니다.</p>${s ? `<div class="opt best" style="grid-template-columns:36px minmax(0,1fr)">${ic('route')}<div><b>약 ${(s.saved / 1000).toFixed(1)}km 줄일 수 있습니다</b><p class="sub">${s.items.filter(x => x.flex).map(x => `${hm(x.min)} ${esc(nameOf(x))} ${zh(placeOf(x).zh)}`).join('<br>')}</p>${s.tight > 0 ? `<p class="sub">다음 일정까지 ${Math.ceil(s.tight)}분 부족하니 머무는 시간을 줄여야 합니다.</p>` : ''}</div></div><button class="btn main wide" data-act="applyrec">추천 순서로 바꾸기</button>` : `<div class="opt best" style="grid-template-columns:36px minmax(0,1fr)">${ic('check')}<div><b>지금 순서가 가장 짧습니다</b><p class="sub">순서를 바꿀 필요가 없습니다.</p></div></div>`}${changed ? '<button class="btn wide" data-act="resetitin">원래 일정으로 되돌리기</button>' : ''}</div>`;
@@ -436,16 +455,16 @@ if (!(rate?.v > 0)) rate = { v: 200.04, at: Date.UTC(2026, 11, 30), auto: true }
 if (!Array.isArray(exp)) exp = [];
 const CATS = ['식비', '교통', '쇼핑', '입장료', '숙박', '기타'];
 const toC = e => e.cur === 'KRW' ? e.amt / rate.v : e.amt;
-sec('money').innerHTML = `<div class="head"><h2>예산·환율</h2><button class="btn" data-act="settle">${ic('wallet')}정산</button></div><div class="stack">
-<div class="fx"><label class="f">위안 (元)<input id="fx-c" type="number" inputmode="decimal" min="0" value="100"></label><button data-act="fxswap" aria-label="두 금액 바꾸기">${ic('swap')}</button><label class="f">원 (₩)<input id="fx-k" type="number" inputmode="decimal" min="0"></label></div>
-<div class="row"><p class="sub num" id="fx-info"></p><button class="btn" data-act="rate-edit">환율 수정</button></div>
-<div id="money-sum"></div>
-<form id="expform" class="stack"><h3>사용 금액 추가</h3><div class="grid2"><label class="f">금액<input name="amt" type="number" inputmode="decimal" min="0" step="any"></label><label class="f">통화<select name="cur"><option value="CNY">위안 (元)</option><option value="KRW">원 (₩)</option></select></label></div>
-<div class="grid2"><label class="f">분류<select name="cat">${CATS.map(c => `<option>${c}</option>`).join('')}</select></label><label class="f">낸 사람<span id="payer"></span></label></div><label class="f">내용<input name="name" type="text" maxlength="40" placeholder="예: 점심 딤섬"></label><div id="who"></div><button class="btn main wide">${ic('plus')}지출 추가</button></form><div id="money-list"></div></div>`;
+sec('money').innerHTML = `<div class="head"><h2>예산</h2><button class="btn" data-act="settle">${ic('people')}정산하기</button></div><div class="stack">
+<div id="money-sum"></div><button class="btn main wide tall" data-act="addexp">${ic('plus')}지출 추가</button><div id="money-list"></div>
+<h3 class="part">환율 계산</h3><div class="fx"><label class="f">위안 (元)<input id="fx-c" type="number" inputmode="decimal" min="0" value="100"></label><button data-act="fxswap" aria-label="두 금액 바꾸기">${ic('swap')}</button><label class="f">원 (₩)<input id="fx-k" type="number" inputmode="decimal" min="0"></label></div>
+<div class="wrap fxq">${[10, 50, 100, 300, 500].map(n => `<button data-act="fxq" data-n="${n}">${n}元</button>`).join('')}</div>
+<div class="row"><p class="sub num" id="fx-info"></p><button class="btn" data-act="rate-edit">환율 수정</button></div></div>`;
 const fxc = $('#fx-c'), fxk = $('#fx-k');
 const fxInfo = () => { $('#fx-info').textContent = `1元 = ${rate.v.toFixed(2)}원 (${rate.auto ? new Date(rate.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) + ' 기준' : '직접 입력'})`; };
 const fxSync = from => { if (from === 'k') fxc.value = fxk.value === '' ? '' : (num(fxk.value) / rate.v).toFixed(2); else fxk.value = fxc.value === '' ? '' : Math.round(num(fxc.value) * rate.v); };
 let fxLast = 'c'; fxc.oninput = () => fxSync(fxLast = 'c'); fxk.oninput = () => fxSync(fxLast = 'k');
+ACT.fxq = b => { fxc.value = b.dataset.n; fxSync(fxLast = 'c'); };
 ACT.fxswap = () => { if (fxLast === 'c') { fxk.value = fxc.value; fxSync(fxLast = 'k'); } else { fxc.value = fxk.value; fxSync(fxLast = 'c'); } };
 ACT['rate-edit'] = () => openSheet('환율 수정', `<p class="sub">환전소나 카드사 환율에 맞춰 직접 입력할 수 있습니다.</p><label class="f">1元 = 원<input type="number" id="rv" inputmode="decimal" step="any" min="1" value="${rate.v}"></label><div class="btns"><button class="btn main" data-act="rate-save">저장</button><button class="btn" data-act="rate-auto">오늘 환율 받기</button></div>`);
 ACT['rate-save'] = () => { const v = num($('#rv').value); if (v < 1) return toast('1보다 큰 값을 입력해 주세요.'); setRate({ v, at: Date.now(), auto: false }); closeSheet(); toast('환율을 저장했습니다'); };
@@ -455,14 +474,20 @@ async function loadRate(force) {
   if (!force && (!rate.auto || (rate.got && Date.now() - rate.got < 6 * 36e5))) return true;
   try { const j = await getJSON('https://open.er-api.com/v6/latest/CNY'), v = j?.rates?.KRW; if (!(v > 0)) throw 0; setRate({ v, at: j.time_last_update_unix * 1000, got: Date.now(), auto: true }); return true; } catch { return false; }
 }
+let expAll = false, draft = {}, backExp = false;
+ACT.expall = () => { expAll = !expAll; drawMoney(); };
+ACT.budget = () => { const b = db.get('budget', { amt: 0, cur: 'KRW' }); openSheet('예산 정하기', `<div class="grid2"><label class="f">전체 예산<input id="bud" type="number" inputmode="decimal" min="0" value="${b.amt || ''}" placeholder="0"></label><label class="f">통화<select id="budcur"><option value="KRW">원 (₩)</option><option value="CNY" ${b.cur === 'CNY' ? 'selected' : ''}>위안 (元)</option></select></label></div><button class="btn main wide" data-act="budsave">저장</button>`); };
+ACT.budsave = () => { db.set('budget', { amt: num($('#bud').value), cur: $('#budcur').value }); closeSheet(); drawMoney(); toast('예산을 저장했습니다'); };
+ACT.addexp = () => { const v = draft; openSheet('지출 추가', `<form id="expform" class="stack"><div class="grid2"><label class="f">금액<input name="amt" class="amt" type="number" inputmode="decimal" min="0" step="any" value="${esc(v.amt || '')}"></label><label class="f">통화<select name="cur"><option value="CNY">위안 (元)</option><option value="KRW" ${v.cur === 'KRW' ? 'selected' : ''}>원 (₩)</option></select></label></div>
+  <label class="f">내용<input name="name" type="text" maxlength="40" value="${esc(v.name || '')}" placeholder="예: 점심 딤섬"></label><div class="grid2"><label class="f">분류<select name="cat">${CATS.map(c => `<option ${c === v.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label class="f">낸 사람<span id="payer"></span></label></div><div id="who"></div><button class="btn main wide tall">저장</button></form>`); drawPayers(); };
 function drawMoney() {
   const heads = mates.l.length > 1 ? mates.l.length : TRIP.people, b = db.get('budget', { amt: 0, cur: 'KRW' }), tot = toC(b), used = exp.reduce((t, e) => t + toC(e), 0), left = tot - used, pct = tot ? Math.min(100, used / tot * 100) : 0;
   const est = itin.map(dayTotals).reduce((t, d) => [t[0] + d.lo, t[1] + d.hi], [0, 0]);
   const by = {}; exp.forEach(e => { if (e.by) by[e.by] = (by[e.by] || 0) + toC(e); }); const cat = {}; exp.forEach(e => { cat[e.cat] = (cat[e.cat] || 0) + toC(e); });
-  $('#money-sum').innerHTML = `<div class="stack"><div class="grid2"><label class="f">전체 예산<input id="bud" type="number" inputmode="decimal" min="0" value="${b.amt || ''}" placeholder="0"></label><label class="f">통화<select id="budcur"><option value="KRW">원 (₩)</option><option value="CNY" ${b.cur === 'CNY' ? 'selected' : ''}>위안 (元)</option></select></label></div>
-  <div class="result num"><div><span class="sub">${!tot ? '사용한 금액' : left >= 0 ? '남은 예산' : '초과한 금액'}</span><div class="big-num">${cny(tot ? Math.abs(left) : used)}</div><span class="sub">약 ${won((tot ? Math.abs(left) : used) * rate.v)}</span></div>${tot ? `<div class="bar ${left < 0 ? 'over' : ''}" role="img" aria-label="예산의 ${Math.round(used / tot * 100)}% 사용"><i style="width:${pct}%"></i></div>` : ''}<div class="row sub"><span>사용 ${cny(used)}</span><span>1인당 ${cny(used / heads)} (${won(used / heads * rate.v)})</span></div>${Object.keys(cat).length ? `<p class="sub">${Object.entries(cat).map(([k, v]) => `${esc(k)} ${cny(v)}`).join(', ')}</p>` : ''}${Object.keys(by).length ? `<p class="sub">낸 사람별: ${Object.entries(by).map(([k, v]) => `${esc(k)} ${cny(v)}`).join(', ')}</p>` : ''}</div>
-  <p class="note num">일정 전체 예상: 5명 ${range(est[0], est[1])}, 1인 약 ${range(Math.round(est[0] / 5 * rate.v / 1000) * 1000, Math.round(est[1] / 5 * rate.v / 1000) * 1000, won)}. 식비·입장료·택시만 계산한 추정치입니다.</p></div>`;
-  $('#money-list').innerHTML = exp.length ? `<h3>지출 내역</h3><p class="sub">누르면 고칠 수 있습니다.</p><div class="list" style="margin-top:8px">${exp.map(e => `<div class="row"><button class="exp" data-act="editexp" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="sub">${esc(e.cat)}${e.by ? ', ' + esc(e.by) : ''}${e.for ? `, ${e.for.length}명이 나눔` : ''}, ${new Date(e.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span></button><div class="num" style="text-align:right;flex:none"><b>${e.cur === 'KRW' ? won(e.amt) : cny(e.amt)}</b><div class="sub">${e.cur === 'KRW' ? cny(toC(e)) : won(e.amt * rate.v)}</div></div><button class="x" data-act="delexp" data-id="${esc(e.id)}" aria-label="${esc(e.name)} 삭제">${ic('trash')}</button></div>`).join('')}</div>` : '';
+  $('#money-sum').innerHTML = `<div class="stack">
+  <div class="result num"><div class="row"><div><span class="sub">${!tot ? '사용한 금액' : left >= 0 ? '남은 예산' : '초과한 금액'}</span><div class="big-num">${cny(tot ? Math.abs(left) : used)}</div><span class="sub">약 ${won((tot ? Math.abs(left) : used) * rate.v)}</span></div><button class="btn" data-act="budget">${tot ? '예산 수정' : '예산 정하기'}</button></div>${tot ? `<div class="bar ${left < 0 ? 'over' : ''}" role="img" aria-label="예산의 ${Math.round(used / tot * 100)}% 사용"><i style="width:${pct}%"></i></div>` : ''}<div class="row sub"><span>사용 ${cny(used)}</span><span>1인당 ${cny(used / heads)} (${won(used / heads * rate.v)})</span></div>${Object.keys(cat).length ? `<p class="sub">${Object.entries(cat).map(([k, v]) => `${esc(k)} ${cny(v)}`).join(', ')}</p>` : ''}${Object.keys(by).length ? `<p class="sub">낸 사람별: ${Object.entries(by).map(([k, v]) => `${esc(k)} ${cny(v)}`).join(', ')}</p>` : ''}</div>
+  <p class="sub num">일정 전체 예상: 5명 ${range(est[0], est[1])}, 1인 약 ${range(Math.round(est[0] / 5 * rate.v / 1000) * 1000, Math.round(est[1] / 5 * rate.v / 1000) * 1000, won)}. 식비·입장료·택시만 계산한 추정치입니다.</p></div>`;
+  $('#money-list').innerHTML = exp.length ? `<h3>지출 내역</h3><p class="sub">누르면 고칠 수 있습니다.</p><div class="list" style="margin-top:8px">${exp.slice(0, expAll ? undefined : 5).map(e => `<div class="row"><button class="exp" data-act="editexp" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><span class="sub">${esc(e.cat)}${e.by ? ', ' + esc(e.by) : ''}${e.for ? `, ${e.for.length}명이 나눔` : ''}, ${new Date(e.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span></button><div class="num" style="text-align:right;flex:none"><b>${e.cur === 'KRW' ? won(e.amt) : cny(e.amt)}</b><div class="sub">${e.cur === 'KRW' ? cny(toC(e)) : won(e.amt * rate.v)}</div></div><button class="x" data-act="delexp" data-id="${esc(e.id)}" aria-label="${esc(e.name)} 삭제">${ic('trash')}</button></div>`).join('')}</div>${exp.length > 5 ? `<button class="more" data-act="expall">${expAll ? '최근 5건만 보기' : `전체 ${exp.length}건 보기`}${ic(expAll ? 'up' : 'down')}</button>` : ''}` : '<p class="sub">아직 기록한 지출이 없습니다.</p>';
 }
 ACT.delexp = b => { const i = exp.findIndex(e => e.id === b.dataset.id); if (i < 0) return; if (!confirm(`"${exp[i].name}" 지출을 삭제할까요?`)) return; xdel[exp[i].id] = Date.now(); db.set('xdel', xdel); exp.splice(i, 1); db.set('exp', exp); closeSheet(); drawMoney(); toast('지출을 삭제했습니다'); };
 
@@ -474,8 +499,8 @@ const baseURL = () => location.origin + location.pathname.replace(/index\.html$/
 let friends = db.get('friends', []).filter(validLoc), meLoc = null, group = db.get('group', null), live = { on: false, clients: [], members: {}, inbox: {}, auto: false, timer: 0 };
 const myId = db.get('myid', null) || (() => { const i = uid(); db.set('myid', i); return i; })();
 sec('share').innerHTML = `<div class="head"><h2>위치 공유</h2></div><div class="stack"><label class="f">지도에 표시할 내 이름<input type="text" id="me-name" maxlength="12" value="${esc(db.get('me', ''))}" placeholder="예: 민수"></label>
-<div class="btns"><button class="btn main" data-act="sendloc">${ic('send')}내 위치 보내기</button><button class="btn" data-act="showme">${ic('gps')}지도에 표시</button></div>${mapBox('sharemap')}<div id="peoplelist"></div><h3>집합 장소</h3><div id="meet"></div>
-<h3>실시간 그룹 방</h3><div id="group"></div>
+<div class="btns"><button class="btn main" data-act="sendloc">${ic('send')}내 위치 보내기</button><button class="btn" data-act="showme">${ic('gps')}지도에 표시</button></div>${mapBox('sharemap')}<div id="peoplelist"></div><h3 class="part">집합 장소</h3><div id="meet"></div>
+<h3 class="part">실시간 그룹 방</h3><div id="group"></div>
 <details><summary class="sub" style="min-height:44px;display:flex;align-items:center;cursor:pointer">받은 링크를 붙여넣기 (위치·집합 장소)</summary><div class="stack"><input type="text" id="pasteloc" aria-label="받은 위치 링크" placeholder="메신저로 받은 링크"><button class="btn wide" data-act="pasteloc">지도에 추가</button></div></details></div>`;
 const myName = () => { const n = $('#me-name').value.trim(); if (!n) { toast('먼저 이름을 입력해 주세요.'); $('#me-name').focus(); return ''; } db.set('me', n); return n; };
 async function locate(b) {
@@ -493,7 +518,7 @@ ACT.sendloc = async b => {
 };
 ACT.sharenow = async () => { try { await navigator.share({ title: '내 위치', text: ready }); closeSheet(); } catch (e) { if (e.name !== 'AbortError') copy(ready, '공유 창을 열지 못해 링크를 복사했습니다'); } };
 ACT.copyloc = () => { copy(ready, '링크를 복사했습니다'); };
-ACT.grouploc = () => { if (!live.on) { closeSheet(); $('#group').scrollIntoView({ block: 'center' }); return toast('먼저 그룹 방에 들어가 주세요.'); } publish(); closeSheet(); };
+ACT.grouploc = () => { if (!live.on) { go('share'); $('#group').scrollIntoView({ block: 'center' }); return toast('먼저 그룹 방에 들어가 주세요.'); } publish(); closeSheet(); };
 ACT.showme = b => locate(b);
 function addFriend(o) { friends = [o, ...friends.filter(f => f.n !== o.n)].slice(0, 20); db.set('friends', friends); drawPeople(true); toast(`${o.n}님의 위치를 지도에 표시했습니다`); }
 function readLoc(s) { const m = /#loc=([\w-]+)/.exec(s); if (!m) return false; try { const o = unb64(m[1]); if (!validLoc(o)) return false; addFriend({ n: o.n.slice(0, 12), la: o.la, lo: o.lo, t: o.t }); return true; } catch { return false; } }
@@ -508,7 +533,7 @@ function drawPeople(fit) {
   l.forEach(p => pin(p)); if (meLoc) pin(meLoc, true);
   const mt = meetNow(); if (mt) L.marker([mt.y, mt.x], { icon: L.divIcon({ className: 'pinme meetpin', html: `집합 ${hm(meetMin(mt))}`, iconSize: null }), title: '집합 장소', zIndexOffset: 500 }).bindPopup(`<b>${esc(mt.n)}</b><br>${zh(mt.z)}<br>${esc(mt.m)}`).addTo(shareLayer);
   const ll = [...[...l, ...(meLoc ? [meLoc] : [])].map(p => [p.la, p.lo]), ...(mt ? [[mt.y, mt.x]] : [])];
-  if (fit && ll.length) ll.length === 1 ? shareMap.setView(ll[0], 15, { animate: false }) : shareMap.fitBounds(ll, { padding: [48, 48], maxZoom: 16, animate: false });
+  if (fit && !shown('sharemap')) stale.share = true; else if (fit && ll.length) ll.length === 1 ? shareMap.setView(ll[0], 15, { animate: false }) : shareMap.fitBounds(ll, { padding: [48, 48], maxZoom: 16, animate: false });
 }
 ACT.delfriend = b => { friends = friends.filter(f => f.n !== b.dataset.n); db.set('friends', friends); drawPeople(); };
 
@@ -584,7 +609,7 @@ addEventListener('hashchange', readHash);
 let dir = db.get('dir', 'ko'), lastOut = '', phr = 0, rec = null, trBusy = 0;
 sec('trans').innerHTML = `<div class="head"><h2>번역·중국어 인식</h2></div><div class="stack"><div class="seg" role="group" aria-label="번역 방향"><button data-act="dir" data-d="ko">한국어 → 중국어</button><button data-act="dir" data-d="zh">중국어 → 한국어</button></div>
 <textarea id="tr-in" maxlength="1200" aria-label="번역할 문장"></textarea><div class="btns" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn" data-act="listen">${ic('mic')}<span>말하기</span></button><button class="btn" data-act="photo">${ic('camera')}사진</button><button class="btn main" data-act="translate">번역</button></div>
-<p class="sub">말하기는 말이 끝나면 자동으로 번역합니다. 끝난 뒤 다시 누르면 새 문장을 듣습니다.</p><div id="tr-out" aria-live="polite"></div><button class="btn wide" data-act="trclear">${ic('trash')}입력과 결과 지우기</button><p class="sub" id="tr-more"></p><h3>자주 쓰는 표현</h3><div class="chips" id="ph-tabs"></div><div class="list" id="ph-list"></div></div>`;
+<p class="sub">말하기는 말이 끝나면 자동으로 번역합니다. 끝난 뒤 다시 누르면 새 문장을 듣습니다.</p><div id="tr-out" aria-live="polite"></div><button class="btn wide clr" data-act="trclear">${ic('trash')}입력과 결과 지우기</button><p class="sub" id="tr-more"></p><h3 class="part">자주 쓰는 표현</h3><div class="chips" id="ph-tabs"></div><div class="list" id="ph-list"></div></div>`;
 const trIn = $('#tr-in');
 function drawDir() {
   document.querySelectorAll('[data-act=dir]').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === dir));
@@ -686,7 +711,8 @@ $('#photo').onchange = async e => {
 };
 
 /* ───────── 8. 도구 ───────── */
-sec('tools').innerHTML = `<div class="head"><h2>여행 도구</h2></div><div class="tools"><button data-act="order">${ic('dish')}주문 카드</button><button data-act="settle">${ic('wallet')}자동 정산</button><button data-act="sync">${ic('people')}일정·지출 주고받기</button><button data-act="cal">${ic('calendar')}캘린더로 내보내기</button><button data-act="offline">${ic('wifi')}오프라인 준비 점검</button><button data-act="checks">${ic('list')}체크리스트</button><button data-act="delivery">${ic('bike')}호텔 배달 가이드</button><button data-act="driver" data-p="hotel">${ic('car')}호텔 주소 보여주기</button><button data-act="apps">${ic('grid')}중국 앱 열기</button><button data-act="layout">${ic('swap')}화면 배치 바꾸기</button><button data-act="install">${ic('install')}앱 설치 방법</button></div>`;
+const TOOLS = [['식당·택시에서', [['order', 'dish', '주문 카드', '수량 골라 중국어로'], ['driver', 'car', '호텔 주소', '기사님께 보여주기'], ['delivery', 'bike', '배달 가이드', '메뉴 설명·먹는 법'], ['apps', 'grid', '중국 앱 열기', '결제·택시·평점']]], ['일행과 함께', [['sync', 'people', '주고받기', '일정·지출 합치기'], ['settle', 'wallet', '자동 정산', '누가 얼마 보낼지']]], ['준비·설정', [['checks', 'list', '체크리스트', '준비물·예약 확인'], ['offline', 'wifi', '오프라인 점검', '인터넷 없이 쓰기'], ['cal', 'calendar', '캘린더 내보내기', '출발 알림 받기'], ['layout', 'updown', '화면 배치', '순서 바꾸기·숨기기'], ['install', 'install', '앱 설치 방법', '홈 화면에 추가']]]];
+sec('tools').innerHTML = `<div class="head"><h2>여행 도구</h2></div>${TOOLS.map(([g, l]) => `<h3 class="part">${g}</h3><div class="tools">${l.map(([a, i, t, d]) => `<button data-act="${a}" ${a === 'driver' ? 'data-p="hotel"' : ''}>${ic(i)}<span>${t}<span class="sub">${d}</span></span></button>`).join('')}</div>`).join('')}`;
 ACT.checks = () => { const c = db.get('checks', {}); openSheet('체크리스트', CHECKS.map((g, i) => `<div><h3>${g.g}</h3>${g.rows.map((r, j) => `<label class="chk"><input type="checkbox" data-check="${i}-${j}" ${c[i + '-' + j] ? 'checked' : ''}><span>${r}</span></label>`).join('')}</div>`).join('') + '<p class="sub">영업 확인은 고덕지도나 대중점평에서 중국어 이름으로 검색해 "元旦营业时间" 공지를 보시면 됩니다.</p>'); };
 ACT.delivery = () => openSheet('호텔 배달 가이드', `<ol class="steps"><li>메이퇀(美团) 또는 타오바오 번개배송(淘宝闪购)을 엽니다.</li><li>주소를 호텔로 바꿉니다. 이동 중에는 현재 위치로 잡히니 꼭 확인하세요.</li><li>가게가 목록에 보이면 배달할 수 있습니다.</li></ol>
 <div class="btns"><button class="btn" data-act="copy" data-t="上海市黄浦区汉口路558号 上海古象杉丽酒店">${ic('copy')}호텔 주소</button><button class="btn" data-act="copymemo">${ic('copy')}요청 메모</button><button class="btn" data-act="copy" data-t="不要放香菜。">${ic('copy')}고수 빼기</button></div><p class="note" lang="zh-CN">${HOTEL_MEMO}</p>` +
@@ -696,7 +722,7 @@ ACT.delivery = () => openSheet('호텔 배달 가이드', `<ol class="steps"><li
   ${ms.map(m => { const [n, about, eat] = FOOD[m]; return `<div class="food"><div class="row"><div><b>${n}</b><br><span class="zh" lang="zh-CN">${m}</span></div><button class="x" data-act="copy" data-t="${m}" aria-label="${n} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m}" data-s="${n}" aria-label="${n} 크게 보기">${ic('grid')}</button></div><p>${about}</p><p class="eat"><b>먹는 법</b> ${eat}</p></div>`; }).join('')}</details>`).join('')}</div></div>`).join('') + '<p class="sub">메뉴 구성은 지점마다 다르고, 일부 중국어 이름은 일반 명칭이라 앱 표기와 조금 다를 수 있습니다. 알레르기가 있으면 주문 전에 재료를 확인하세요.</p>');
 ACT.copymemo = () => { const n = (db.get('room', {}).no || '').trim(); copy(n ? HOTEL_MEMO.replace('____', n) : HOTEL_MEMO, n ? '객실 번호를 넣어 복사했습니다' : '복사했습니다. 객실 번호를 채워 주세요'); };
 ACT.apps = () => openSheet('중국 앱 열기', `<div class="list">${APPS.map(([k, z, d, u, w]) => `<div class="row"><div><b>${k}</b> ${zh(z)}<div class="sub">${d}</div></div><a class="btn" href="${u}">열기</a>${A(w, 'btn', '웹')}</div>`).join('')}</div><p class="sub">"열기"는 앱이 설치되어 있을 때 동작합니다. 없다면 App Store에서 중국어 이름으로 검색해 설치하세요.</p>`);
-ACT.layout = () => { const hide = db.get('hidden', []); openSheet('화면 배치 바꾸기', `<p class="sub">왼쪽 손잡이를 끌거나 화살표로 순서를 바꾸세요. 체크를 풀면 화면에서 숨깁니다.</p><div class="list" id="sorter">${layout().map(k => `<div class="sort" data-k="${k}"><span class="grip">${ic('grip')}</span><b>${SECTIONS[k]}</b><button class="x" data-act="mv" data-d="-1" aria-label="${SECTIONS[k]} 위로">${ic('up')}</button><button class="x" data-act="mv" data-d="1" aria-label="${SECTIONS[k]} 아래로">${ic('down')}</button><label class="chk"><input type="checkbox" data-show="${k}" aria-label="${SECTIONS[k]} 보이기" ${hide.includes(k) ? '' : 'checked'}></label></div>`).join('')}</div><button class="btn wide" data-act="layreset">처음 배치로 되돌리기</button>`); };
+ACT.layout = () => { const hide = [...hiddenSet()]; openSheet('화면 배치 바꾸기', `<p class="sub">왼쪽 손잡이를 끌거나 화살표로 순서를 바꾸세요. 위 네 가지는 일정 화면 안의 순서, 나머지는 아래 메뉴의 순서입니다. 체크를 풀면 숨깁니다.</p><div class="list" id="sorter">${layout().map(k => `<div class="sort" data-k="${k}"><span class="grip">${ic('grip')}</span><b>${SECTIONS[k]}</b><button class="x" data-act="mv" data-d="-1" aria-label="${SECTIONS[k]} 위로">${ic('up')}</button><button class="x" data-act="mv" data-d="1" aria-label="${SECTIONS[k]} 아래로">${ic('down')}</button><label class="chk"><input type="checkbox" data-show="${k}" aria-label="${SECTIONS[k]} 보이기" ${hide.includes(k) ? '' : 'checked'} ${k === 'tools' ? 'disabled' : ''}></label></div>`).join('')}</div><button class="btn wide" data-act="layreset">처음 배치로 되돌리기</button>`); };
 const saveOrder = () => { db.set('order', [...document.querySelectorAll('#sorter .sort')].map(e => e.dataset.k)); applyLayout(); };
 ACT.mv = b => { const r = b.closest('.sort'), up = b.dataset.d === '-1', o = up ? r.previousElementSibling : r.nextElementSibling; if (!o) return; up ? o.before(r) : o.after(r); b.focus(); saveOrder(); };
 ACT.layreset = () => { db.del('order'); db.del('hidden'); applyLayout(); ACT.layout(); };
@@ -744,7 +770,7 @@ function drawNow() {
   box.innerHTML = `<div class="stack">${inbox}${mtHTML}${head}<div class="nowmain"><span class="pic">${ic(p.icon)}</span><div><span class="sub">${next ? '다음 일정' : '지금'}</span><h2>${esc(nameOf(it))}</h2>${p.zh ? zh(p.zh) : ''}</div></div>
   <div class="nowtime num"><div><span class="sub">${d.label} (${d.dow})</span><b>${hm(it.min)}</b></div><div><span class="sub">${next ? '시작까지' : '끝날 때까지'}</span><b>${span(next ? wait : x.e - now)}</b></div>${depMs != null && depMs < 432e5 ? `<div class="${depMs <= 0 ? 'hurry' : ''}"><span class="sub">출발</span><b>${depMs <= 0 ? '지금' : hm(dep)}</b></div>` : ''}</div>
   ${l ? `<p class="sub">${ic(MODE[l.mode][1])} ${esc(l.text)}</p>` : ''}
-  <div class="btns">${p.custom ? '' : `${A(links.nav(null, p, l ? MODE[l.mode][2] : 'bus'), 'btn main', ic('route') + '고덕 길찾기')}<button class="btn" data-act="driver" data-p="${it.p}">${ic('car')}기사님께</button>`}${next ? it.fix === 2 ? '' : `<button class="btn" data-act="shift" data-id="${esc(it.id)}">${ic('clock')}늦어요, 미루기</button>` : `<button class="btn" data-act="done" data-id="${esc(it.id)}">${ic('check')}완료</button>`}</div></div>`;
+  <div class="big3">${p.custom ? '' : `${A(links.nav(null, p, l ? MODE[l.mode][2] : 'bus'), 'btn main', ic('route') + '길찾기')}<button class="btn" data-act="driver" data-p="${it.p}">${ic('car')}기사님께</button>`}${next ? it.fix === 2 ? '' : `<button class="btn" data-act="shift" data-id="${esc(it.id)}">${ic('clock')}미루기</button>` : `<button class="btn" data-act="done" data-id="${esc(it.id)}">${ic('check')}완료</button>`}</div></div>`;
 }
 
 /* ───────── 일정 미루기 ───────── */
@@ -879,7 +905,7 @@ function showPkg(o, from, raw) {
   const line = (t, v) => v.some(x => x[1]) ? `<div class="row"><b>${t}</b><span>${v.filter(x => x[1]).map(x => `${x[0]} ${x[1]}건`).join(', ')}</span></div>` : '';
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) && !standalone() && raw;
   openSheet(`${o.b}님이 보낸 내용`, `${r.sum ? `<div class="list">${line('일정', [['추가', n.ia], ['수정', n.im], ['삭제', n.id]])}${line('지출', [['추가', n.ea], ['수정', n.em], ['삭제', n.ed]])}${n.m ? `<div class="row"><b>일행 이름</b><span>${esc(r.mates.l.join(', '))}</span></div>` : ''}</div>` : '<p class="note">이미 모두 반영되어 있어 바뀌는 내용이 없습니다.</p>'}
-  ${ios ? `<div class="note"><b>홈 화면에 설치한 앱을 쓰신다면</b><p>지금 화면은 Safari라서 여기서 합치면 설치한 앱에는 들어가지 않습니다. 아래 버튼으로 복사한 뒤, 앱의 여행 도구 > 일정·지출 주고받기에서 붙여넣으세요.</p><button class="btn wide" style="margin-top:8px" data-act="copy" data-t="${esc(baseURL() + raw)}">${ic('copy')}앱에 붙여넣을 링크 복사</button></div>` : ''}
+  ${ios ? `<div class="note"><b>홈 화면에 설치한 앱을 쓰신다면</b><p>지금 화면은 Safari라서 여기서 합치면 설치한 앱에는 들어가지 않습니다. 아래 버튼으로 복사한 뒤, 앱 아래의 도구 > 일정·지출 주고받기에서 붙여넣으세요.</p><button class="btn wide" style="margin-top:8px" data-act="copy" data-t="${esc(baseURL() + raw)}">${ic('copy')}앱에 붙여넣을 링크 복사</button></div>` : ''}
   ${r.sum ? '<button class="btn main wide" data-act="syapply">내 앱에 합치기</button>' : ''}<button class="btn wide" data-act="syskip">${r.sum ? '합치지 않기' : '닫기'}</button>`);
 }
 const seen = () => { if (!inFrom || !inPkg) return; const s = db.get('seen', {}); s[inFrom] = Math.max(s[inFrom] || 0, inPkg.t); db.set('seen', s); if ((live.inbox[inFrom]?.t || 0) <= inPkg.t) delete live.inbox[inFrom]; };
@@ -913,16 +939,16 @@ ACT.settle = () => {
 };
 ACT.setcur = b => { setCur = b.dataset.c; ACT.settle(); };
 ACT.setcopy = () => copy('상하이 여행 정산\n' + settle(setCur).out.map(x => `${x.f} → ${x.t}: ${mfmt(x.v, setCur)}`).join('\n'), '정산 결과를 복사했습니다');
-ACT.mates = () => openSheet('일행 이름', `<p class="sub">정산에 쓸 이름을 적어 주세요. 이름을 고치면 이미 기록한 지출에도 함께 반영됩니다.</p><form id="mateform" class="stack">${Array.from({ length: Math.max(TRIP.people, mates.l.length) + 1 }, (_, i) => `<label class="f">${i + 1}번<input type="text" name="n" maxlength="20" value="${esc(mates.l[i] || (i || mates.l.length ? '' : db.get('me', '')))}" autocomplete="off"></label>`).join('')}<button class="btn main wide">저장</button></form>`);
+ACT.mates = () => { const f = $('#expform'); backExp = !!f; if (f) draft = Object.fromEntries(new FormData(f)); openSheet('일행 이름', `<p class="sub">정산에 쓸 이름을 적어 주세요. 이름을 고치면 이미 기록한 지출에도 함께 반영됩니다.</p><form id="mateform" class="stack">${Array.from({ length: Math.max(TRIP.people, mates.l.length) + 1 }, (_, i) => `<label class="f">${i + 1}번<input type="text" name="n" maxlength="20" value="${esc(mates.l[i] || (i || mates.l.length ? '' : db.get('me', '')))}" autocomplete="off"></label>`).join('')}<button class="btn main wide">저장</button></form>`); };
 const FORMS = {
   mateform(f) {
     const raw = [...f.querySelectorAll('[name=n]')].map(x => x.value.trim()), l = raw.filter(Boolean);
     if (l.length < 2) return toast('두 명 이상 적어 주세요.'); if (new Set(l).size !== l.length) return toast('같은 이름이 있습니다. 구분되게 적어 주세요.');
     const map = {}; mates.l.forEach((o, i) => { if (raw[i] && raw[i] !== o) map[o] = raw[i]; });
     if (Object.keys(map).length) { const re = n => own(map, n) ? map[n] : n; exp.forEach(e => { const b = re(e.by), w = e.for?.map(re); if (b !== e.by || (w && w.join('\n') !== e.for.join('\n'))) { e.by = b; if (w) e.for = [...new Set(w)]; e.u = Date.now(); } }); db.set('exp', exp); }
-    mates = { l, u: Date.now() }; db.set('mates', mates); drawPayers(); drawMoney(); closeSheet(); toast('일행 이름을 저장했습니다');
+    mates = { l, u: Date.now() }; db.set('mates', mates); drawMoney(); if (backExp) { backExp = false; ACT.addexp(); } else closeSheet(); toast('일행 이름을 저장했습니다');
   },
-  expform(f, v) { const e = readExpForm(f, v); if (!e) return; exp.unshift({ id: uid(), t: Date.now(), u: Date.now(), ...e }); db.set('exp', exp); db.set('payer', e.by); f.elements.amt.value = ''; f.elements.name.value = ''; f.querySelectorAll('[name=who]').forEach(x => { x.checked = true; }); drawMoney(); drawNow(); toast('지출을 추가했습니다'); },
+  expform(f, v) { const e = readExpForm(f, v); if (!e) return; exp.unshift({ id: uid(), t: Date.now(), u: Date.now(), ...e }); db.set('exp', exp); db.set('payer', e.by); draft = { cur: e.cur, cat: e.cat }; closeSheet(); drawMoney(); drawNow(); toast('지출을 추가했습니다'); },
   expedit(f, v) { const o = exp.find(x => x.id === f.dataset.id), e = readExpForm(f, v); if (!o || !e) return; delete o.for; Object.assign(o, e, { u: Date.now() }); db.set('exp', exp); drawMoney(); closeSheet(); toast('지출을 고쳤습니다'); },
   meetform(f, v) { saveMeet(v); }
 };
@@ -934,7 +960,7 @@ function readExpForm(f, v) {
 const payers = e => [...new Set([...mates.l, ...exp.map(x => x.by), e?.by].filter(Boolean))];
 const payerHTML = (sel, e) => mates.l.length || payers(e).length ? `<select name="by"><option value="">고르지 않음</option>${payers(e).map(n => `<option ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input name="by" type="text" maxlength="20" value="${esc(sel || '')}">`;
 const whoHTML = e => mates.l.length < 2 ? `<button type="button" class="btn wide" data-act="mates">${ic('people')}일행 이름 넣고 자동 정산하기</button>` : `<details ${e?.for ? 'open' : ''}><summary class="sub whosum">나눌 사람 고르기 (기본은 모두)</summary><div class="who">${[...new Set([...mates.l, ...(e?.for || [])])].map(n => `<label class="chk"><input type="checkbox" name="who" value="${esc(n)}" ${!e?.for || e.for.includes(n) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></details>`;
-function drawPayers() { const f = $('#expform'), old = f.elements.by?.value || db.get('payer', ''); $('#payer').innerHTML = payerHTML(old); $('#who').innerHTML = whoHTML(); }
+function drawPayers() { const f = $('#expform'); if (!f) return; const old = f.elements.by?.value || db.get('payer', ''); $('#payer').innerHTML = payerHTML(old); $('#who').innerHTML = whoHTML(); }
 ACT.editexp = b => {
   const e = exp.find(x => x.id === b.dataset.id); if (!e) return;
   openSheet('지출 수정', `<form id="expedit" data-id="${esc(e.id)}" class="stack"><div class="grid2"><label class="f">금액<input name="amt" type="number" inputmode="decimal" min="0" step="any" value="${e.amt}"></label><label class="f">통화<select name="cur"><option value="CNY">위안 (元)</option><option value="KRW" ${e.cur === 'KRW' ? 'selected' : ''}>원 (₩)</option></select></label></div><div class="grid2"><label class="f">분류<select name="cat">${CATS.map(c => `<option ${c === e.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label class="f">낸 사람${payerHTML(e.by, e)}</label></div><label class="f">내용<input name="name" type="text" maxlength="40" value="${esc(e.name)}"></label>${mates.l.length > 1 ? whoHTML(e) : ''}<button class="btn main wide">저장</button><button type="button" class="btn warn wide" data-act="delexp" data-id="${esc(e.id)}">지출 삭제</button></form>`);
@@ -1050,12 +1076,13 @@ ACT.refresh = async b => {
   } catch { refreshing = false; b.classList.remove('spin'); toast('새로 받지 못했습니다. 인터넷 연결을 확인해 주세요. 지금 화면은 그대로 쓸 수 있습니다.'); }
 };
 ACT.theme = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; db.set('theme', t); toast(t === 'dark' ? '어두운 테마' : '밝은 테마'); };
-ACT.top = () => scrollTo({ top: 0 });
+ACT.top = () => tab === 'home' ? scrollTo({ top: 0 }) : showTab('home', true);
 ACT.wxcity = () => { wxMode = 'city'; db.set('wxMode', wxMode); loadWx(); };
 ACT.wxme = () => { wxMode = 'me'; db.set('wxMode', wxMode); loadWx(); };
+ACT.wxh = () => { db.set('wxh', !db.get('wxh', false)); drawWx(); };
 ACT.wxretry = () => loadWx(true);
 document.addEventListener('click', e => {
-  const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
+  const g = e.target.closest('[data-go]'); if (g) return g.dataset.go === tab ? scrollTo({ top: 0 }) : showTab(g.dataset.go);
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const r = ACT[b.dataset.act]?.(b); if (b.tagName === 'A' && r !== true) e.preventDefault();
 });
 document.addEventListener('input', e => {
@@ -1068,7 +1095,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'mv-a') { mvA = t.value; drawOpts(); } else if (t.id === 'mv-b') { mvB = t.value; drawOpts(); }
-  else if (t.id === 'bud' || t.id === 'budcur') { db.set('budget', { amt: num($('#bud').value), cur: $('#budcur').value }); drawMoney(); }
+  else if (false) { /* 예산은 저장 버튼으로 */ }
   else if (t.id === 'sh-from') { sh.id = t.value; drawShift(); } else if (t.id === 'sh-all') { sh.all = t.checked; drawShift(); }
   else if (t.id === 'sy-plan' || t.id === 'sy-money') prepSync(); else if (t.id === 'ics-al') makeIcs();
   else if (t.id === 'or-s') { ord.s = +t.value; ord.q = {}; ord.x = ''; drawOrder(true); }
@@ -1076,10 +1103,6 @@ document.addEventListener('change', e => {
   else if (t.dataset.check) { const c = db.get('checks', {}); t.checked ? c[t.dataset.check] = 1 : delete c[t.dataset.check]; db.set('checks', c); }
   else if (t.dataset.show) { const h = new Set(db.get('hidden', [])); t.checked ? h.delete(t.dataset.show) : h.add(t.dataset.show); db.set('hidden', [...h]); applyLayout(); }
 });
-let tick = 0;
-function markDock() { const y = innerHeight * .4; let on = ''; document.querySelectorAll('.dock button').forEach(b => { if (!b.hidden) { const r = sec(b.dataset.go).getBoundingClientRect(); if (r.top <= y && r.bottom > y) on = b.dataset.go; } }); document.querySelectorAll('.dock button').forEach(b => b.dataset.go === on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); }
-addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; markDock(); }); }, { passive: true });
-
 /* ───────── 시작 ───────── */
 initMove(); drawPayers(); drawNow(); drawPlan();
 if (window.L) { dayMap = makeMap($('#daymap')); dayLayer = L.layerGroup().addTo(dayMap); shareMap = makeMap($('#sharemap')); shareLayer = L.layerGroup().addTo(shareMap); shareMap.setView([PLACES.hotel.lat, PLACES.hotel.lng], 14); }
