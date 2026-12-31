@@ -303,7 +303,7 @@ function drawPlan() {
     <div class="stop ${done[it.id] ? 'done' : ''} ${now ? 'now' : ''}" id="it-${esc(it.id)}"><div class="t num">${hm(it.min)}${it.end > it.min ? `<small>~${hm(it.end)}</small>` : ''}${it.min >= 1440 ? '<small>다음 날</small>' : ''}</div><div class="dot"></div><div class="body">
     <div class="line"><button class="open" data-act="item" data-id="${esc(it.id)}"><span class="pic">${ic(p.icon)}</span><span><h3>${esc(nameOf(it))}${now ? `<em>${cur ? '지금' : '다음'}</em>` : ''}${it.fix === 1 ? '<em class="res">예약</em>' : ''}</h3>${p.zh ? zh(p.zh) : ''}</span></button><button class="tick" data-act="done" data-id="${esc(it.id)}" aria-pressed="${!!done[it.id]}" aria-label="${esc(nameOf(it))} 완료">${ic('check')}</button></div>
     ${it.note ? `<p class="memo">${esc(it.note)}</p>` : ''}${it.cost && it.cost[1] ? `<p class="memo num">5명 약 ${range(it.cost[0], it.cost[1])}</p>` : ''}
-    <div class="quick">${p.custom ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
+    <div class="quick">${p.custom ? '' : A(links.amap(p), '', ic('map') + '고덕지도') + `<button data-act="rate" data-p="${it.p}">${ic('star')}평점</button>`}${p.picks ? `<button data-act="picks" data-p="${it.p}" data-id="${esc(it.id)}">${ic('cake')}추천 메뉴 ${p.picks.length}</button>` : ''}${tel ? `<a href="tel:${esc(tel)}">${ic('phone')}전화</a>` : ''}</div></div></div></li>`;
   });
   html += '</ol>' + (d.items.length ? '' : '<p class="sub">일정이 없습니다. 추가 버튼으로 넣어 보세요.</p>') + `<p class="sub">금액은 추정치이며 선택 일정과 쇼핑은 합계에서 뺐습니다. 시각은 모두 상하이 현지시간(한국보다 1시간 늦음)입니다.</p>${undoBtn()}`;
   sec('plan').innerHTML = html;
@@ -314,6 +314,11 @@ ACT.done = b => { const id = b.dataset.id; done[id] ? delete done[id] : done[id]
 ACT.shiftnext = () => { const { next } = nextStop(), d = itin[dayIdx], it = next?.d === d ? next.it : d.items.find(x => x.fix !== 2); if (!it) return toast('미룰 일정이 없습니다.'); ACT.shift({ dataset: { id: it.id } }); };
 ACT.leg = b => { const a = PLACES[b.dataset.a], c = PLACES[b.dataset.b]; openSheet('이동 방법', `<p><b>${a.ko}</b> ${zh(a.zh)}<br>→ <b>${c.ko}</b> ${zh(c.zh)}</p>` + optsHTML(a, c, +b.dataset.m, { luggage: b.dataset.a === 'pvg' || b.dataset.b === 'pvg' }) + `<div class="btns"><button class="btn" data-act="driver" data-p="${b.dataset.b}">${ic('car')}기사님께 보여주기</button>${A(links.nav(null, c, 'bus'), 'btn', ic('gps') + '현재 위치에서 출발')}</div>`); };
 ACT.rate = b => { const p = PLACES[b.dataset.p]; openSheet('중국 평점 확인', `<div><b>${p.ko}</b><div class="zhname" lang="zh-CN">${p.zh}</div></div><p class="sub">대중점평(大众点评)은 중국에서 가장 많이 쓰는 평점 앱입니다. 누르면 검색어 "${esc(kw(p))}"도 함께 복사되니, 검색 결과가 바로 뜨지 않으면 붙여넣으세요.</p><div class="btns"><button class="btn main" data-act="dpapp" data-p="${b.dataset.p}">${ic('star')}대중점평 앱</button><a class="btn" data-act="dpcopy" data-p="${b.dataset.p}" href="${esc(links.dpWeb(p))}" target="_blank" rel="noopener">${ic('star')}대중점평 웹</a>${A(links.find(p), 'btn', ic('map') + '고덕지도 평점')}</div><p class="sub">두 평점 모두 앱을 설치하고 보는 편이 정확합니다. 대중점평 웹은 로그인이 필요합니다.</p>`); };
+ACT.picks = b => {
+  const id = b.dataset.p, p = PLACES[id]; if (!p?.picks) return;
+  openSheet(`${p.ko} 추천 메뉴`, `<div class="zh" lang="zh-CN">${p.zh}</div>${p.picks.map(m => `<div class="food"><div class="row"><div><b>${m.ko}</b><br><span class="zh" lang="zh-CN">${m.zh}</span></div><button class="x" data-act="copy" data-t="${m.zh}" aria-label="${m.ko} 중국어 이름 복사">${ic('copy')}</button><button class="x" data-act="bigtext" data-t="${m.zh}" data-s="${m.ko}" aria-label="${m.ko} 크게 보기">${ic('grid')}</button></div><p class="num"><b>${cny(m.price)}</b> <span class="sub">약 ${won(m.price * rate.v)}</span></p><p>${m.about}</p>${m.tip ? `<p class="sub">${m.tip}</p>` : ''}<p class="eat"><b>먹는 법</b> ${m.eat}</p></div>`).join('')}
+  <button class="btn main wide" data-act="order" data-p="${id}">${ic('dish')}수량 골라 주문 카드 만들기</button><button class="btn wide" data-act="item" data-id="${esc(b.dataset.id)}">${ic('pin')}가게 정보 보기</button><p class="sub">SNS 후기 가격이라 지점과 시기에 따라 다를 수 있습니다. 원화는 앱의 환율로 계산했습니다.</p>`);
+};
 ACT.dpapp = async b => { const p = PLACES[b.dataset.p]; copy(kw(p), '검색어를 복사했습니다'); location.href = links.dpApp(p); };
 ACT.dpcopy = b => { copy(kw(PLACES[b.dataset.p]), '검색어를 복사했습니다'); return true; };
 ACT.item = b => {
@@ -323,6 +328,7 @@ ACT.item = b => {
   <dl class="kv"><dt>일정</dt><dd class="num">${d.label}(${d.dow}) ${hm(it.min)}${it.end > it.min ? '~' + hm(it.end) : ''}</dd><dt>주소</dt><dd lang="zh-CN">${p.addr}</dd><dt>영업</dt><dd>${p.hours}</dd>${p.price ? `<dt>가격</dt><dd>${p.price}</dd>` : ''}<dt>전화</dt><dd class="num">${tel ? esc(telFmt(tel)) : '확인된 번호가 없습니다. 대중점평(大众点评)에서 확인해 아래에 저장하세요.'}${tel && !phones[id] && p.telNote ? `<div class="sub">${p.telNote}</div>` : ''}</dd></dl>
   ${p.note ? `<p class="note">${p.note}</p>` : ''}
   <div class="btns">${tel ? telBtn(tel, 'btn main') : ''}${A(links.amap(p), 'btn', ic('map') + '고덕지도')}${A(links.nav(null, p, 'bus'), 'btn', ic('route') + '고덕 길찾기')}<button class="btn" data-act="rate" data-p="${id}">${ic('star')}중국 평점</button><button class="btn" data-act="driver" data-p="${id}">${ic('car')}기사님께</button><button class="btn" data-act="navme" data-p="${id}">${ic('gps')}교통편 비교</button></div>
+  ${p.picks ? `<button class="btn main wide" data-act="picks" data-p="${id}" data-id="${esc(it.id)}">${ic('cake')}SNS 추천 메뉴 ${p.picks.length}가지와 가격 보기</button>` : ''}
   ${p.menu ? `<div><h3>추천 메뉴</h3><div class="menu" style="margin-top:8px">${p.menu.map(m => `<div>${m[0]}<br>${zh(m[1])}</div>`).join('')}</div></div><button class="btn wide" data-act="bigtext" data-t="${esc(p.menu.map(m => m[1]).join('\n'))}" data-s="${esc(p.menu.map(m => m[0]).join(', '))}">메뉴 이름 크게 보여주기</button><button class="btn main wide" data-act="order" data-p="${id}">${ic('dish')}수량 골라 주문 카드 만들기</button>` : ''}
   <label class="f">전화번호 직접 저장<input type="tel" data-phone="${id}" value="${esc(phones[id] || '')}" placeholder="확인한 번호를 입력하세요"></label>
   <button class="btn wide" data-act="edititem" data-id="${esc(it.id)}">${ic('edit')}이 일정 수정</button>`);
@@ -940,7 +946,7 @@ const SHOPS = (() => {
   Object.values(PLACES).filter(p => p.menu).forEach(p => add(p.ko, p.zh, p.menu)); DELIVERY.forEach(g => g.rows.forEach(([k, z, , l]) => add(k, z, l.map(x => [FOOD[x][0], x])))); return [...m.values()];
 })();
 const REQ = [['고수 빼기', '不要放香菜。'], ['안 맵게', '不要放辣。'], ['약간만 맵게', '微辣。'], ['따뜻하게', '饮料要热的。'], ['당도 적게', '饮料少糖。'], ['앞접시 5개', '请给我们五个小碟子。'], ['포장', '请打包。']];
-const ALG = [['새우·게', '虾和蟹', /虾|蟹|红米肠|干蒸烧卖|艇仔粥/], ['땅콩', '花生', /艇仔粥|麻辣拌/], ['견과류', '坚果', null], ['우유', '牛奶', /芝|奶|拿铁|蛋挞|披萨|绝弦|霸霸茶|东方美人/], ['달걀', '鸡蛋', /蛋|流沙包|煎饼|炒饭/], ['밀', '小麦', /面|包|挞|饺|煎|卷|酥|馄饨|烧卖|饼|汉堡|猪排|鸭/]];
+const ALG = [['새우·게', '虾和蟹', /虾|蟹|红米肠|干蒸烧卖|艇仔粥/], ['땅콩', '花生', /艇仔粥|麻辣拌/], ['견과류', '坚果', null], ['우유', '牛奶', /芝|奶|熔岩|披风卷|拿铁|蛋挞|披萨|绝弦|霸霸茶|东方美人/], ['달걀', '鸡蛋', /蛋|半熟芝士|披风卷|流沙包|煎饼|炒饭/], ['밀', '小麦', /面|包|挞|饺|煎|卷|酥|馄饨|烧卖|饼|汉堡|猪排|鸭/]];
 let ord = { s: 0, q: {}, r: [], a: [], x: '' };
 function orderText() {
   const m = SHOPS[ord.s].menu, l = m.filter(x => ord.q[x[1]]).map(x => `${x[1]}  ${ord.q[x[1]]}份`), t = [];
