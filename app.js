@@ -110,10 +110,17 @@ if (db.get('sv', 0) < 3) {
     const base = {}, have = new Set(), key = x => JSON.stringify([x.p, x.title || '', x.min, x.end, x.note || '', x.cost]);
     DAYS.forEach((d, i) => d.items.forEach(x => { base[x.id] = { x, i }; }));
     itin.forEach((d, i) => d.items.forEach(x => { have.add(x.id); const b = base[x.id]; if (b?.x.fix && x.fix === undefined) x.fix = b.x.fix; if (b?.x.go !== undefined && x.go === undefined && x.min === b.x.min) x.go = b.x.go; if (!x.u && (!b || b.i !== i || key(b.x) !== key(x))) x.u = 1; }));
-    Object.keys(base).forEach(id => { if (!have.has(id)) idel[id] ||= 1; }); db.set('itin', itin); db.set('idel', idel);
+    Object.keys(base).forEach(id => { if (!have.has(id) && id !== 'c4b') idel[id] ||= 1; }); db.set('itin', itin); db.set('idel', idel);
   }
   db.set('sv', 3);
 }
+/* data.js에 새로 넣거나 바꾼 일정을 저장된 일정에도 반영합니다. 직접 고치거나 지운 일정(u, idel)은 건드리지 않습니다. */
+function adopt() {
+  if (!db.get('itin', null)) return; const have = new Map(); itin.forEach(d => d.items.forEach((x, i) => have.set(x.id, [d, i])));
+  DAYS.forEach((d, i) => d.items.forEach(x => { const h = have.get(x.id); if (!h) { if (!idel[x.id]) itin[i].items.push(clone(x)); } else if (!h[0].items[h[1]].u && h[0] === itin[i]) h[0].items[h[1]] = clone(x); }));
+  itin.forEach(d => d.items.sort((a, b) => a.min - b.min)); db.set('itin', itin);
+}
+adopt();
 const saveItin = () => { itin.forEach(d => d.items.sort((a, b) => a.min - b.min)); db.set('itin', itin); };
 const placeOf = it => PLACES[it.p] || { ko: it.title || '일정', zh: it.zh || '', icon: 'pin', custom: true };
 const nameOf = it => it.title || placeOf(it).ko;
@@ -793,7 +800,7 @@ ACT.undo = () => {
   const u = undoInfo(); if (!u) return;
   itin = Array.isArray(u.itin) ? u.itin : clone(DAYS); u.itin ? db.set('itin', itin) : db.del('itin');
   idel = u.idel || {}; exp = u.exp || []; xdel = u.xdel || {}; mates = u.mates || { l: [], u: 0 };
-  db.set('idel', idel); db.set('exp', exp); db.set('xdel', xdel); db.set('mates', mates); db.del('undo'); closeSheet(); redraw(); toast('이전 상태로 되돌렸습니다');
+  db.set('idel', idel); db.set('exp', exp); db.set('xdel', xdel); db.set('mates', mates); adopt(); db.del('undo'); closeSheet(); redraw(); toast('이전 상태로 되돌렸습니다');
 };
 const undoBtn = () => { const u = undoInfo(); return u ? `<button class="btn wide" data-act="undo">방금 한 "${esc(u.why)}" 취소하기</button>` : ''; };
 
