@@ -312,7 +312,7 @@ function drawPhoto() {
   <div class="row"><div><h2>${esc(k)}</h2><div class="zhname" lang="zh-CN">${esc(z)}</div></div><button class="x" data-act="speak" data-t="${esc(z)}" aria-label="중국어로 듣기">${ic('sound')}</button><button class="x" data-act="copy" data-t="${esc(z)}" aria-label="중국어 이름 복사">${ic('copy')}</button></div>
   ${about ? `<p>${about[0]}</p><p class="eat"><b>먹는 법</b> ${about[1]}</p>` : ''}
   ${gal.length > 1 ? `<div class="pnav"><button class="btn" data-act="phmove" data-d="-1">${ic('up')}이전</button><span class="num" aria-live="polite">${gi + 1} / ${gal.length}</span><button class="btn" data-act="phmove" data-d="1">다음${ic('down')}</button></div>` : ''}
-  ${A('https://image.baidu.com/search/index?tn=baiduimage&word=' + encodeURIComponent(z), 'btn wide', ic('camera') + '중국 사이트에서 실제 사진 더 보기')}
+  ${A('https://image.baidu.com/search/index?tn=baiduimage&word=' + encodeURIComponent(`${z} ${SHOPS.find(x => x.menu.some(m => m[1] === z))?.zh.replace(/[(·].*/, '') || ''}`.trim()), 'btn wide', ic('camera') + '중국 사이트에서 실제 사진 더 보기')}
   <p class="sub">예시 사진이라 가게에서 나오는 모양과 다를 수 있습니다. 사진: ${esc(by)}, ${lic}, ${A('https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(file.replace(/ /g, '_')), '', '위키미디어 공용')} (자르고 줄였습니다)</p>`;
 }
 ACT.fphoto = b => {
